@@ -32,7 +32,6 @@ public sealed interface TraceEvent {
 
     record ReplyReceived(int status, long millis, String bodyJson) implements TraceEvent {}
 
-    /** The counts of one reply. {@code cached} is the part of {@code prompt} the provider read from its cache. */
     record TokensUsed(int prompt, int completion, int total, int cached) implements TraceEvent {}
 
     record RetryRequested(String reason) implements TraceEvent {}
