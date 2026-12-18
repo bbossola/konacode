@@ -32,6 +32,15 @@ class CredentialTest {
         assertEquals(Map.of("Authorization", "Bearer tok", "ChatGPT-Account-ID", "acct_1", "originator", "konacode", "User-Agent", "konacode"), token.headers());
     }
 
+    /** The Codex backend ignores {@code prompt_cache_key} in the body, and reads the session from this header. */
+    @Test
+    void aCodexTokenWithASessionSendsItAsTheSessionIdHeader() {
+        CodexToken token = new CodexToken("tok", "acct_1").withSession("session-1");
+
+        assertEquals(Map.of("Authorization", "Bearer tok", "ChatGPT-Account-ID", "acct_1", "originator", "konacode", "User-Agent", "konacode", "session-id", "session-1"),
+                token.headers());
+    }
+
     @Test
     void aCodexTokenNamesTheCommandToRunOnA401Only() {
         CodexToken token = new CodexToken("tok", "acct_1");

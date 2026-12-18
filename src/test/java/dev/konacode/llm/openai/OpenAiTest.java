@@ -138,6 +138,13 @@ class OpenAiTest {
     }
 
     @Test
+    void theCodexCredentialSendsTheCacheKeyAsTheSessionId() throws IOException {
+        codexLogin();
+
+        assertEquals("session-1", config(Map.of("KONACODE_AUTH", "codex")).credential().headers().get("session-id"));
+    }
+
+    @Test
     void theResponsesCodecSendsTheCacheKeyThatItReceived() throws IOException {
         codexLogin();
 
