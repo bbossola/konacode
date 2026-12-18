@@ -266,8 +266,11 @@ answered. Three facts from the reply, which echoes the request as the server rea
   the model wrote `{"path":"."}`. A tool with an optional property is a tool with a required one
   under Codex.
 - The server assigns a new `prompt_cache_key` to each request, with `prompt_cache_retention:
-  24h`, and reports `cached_tokens: 0`. konacode now sends one stable key for each session, so
-  every iteration after the first can be a cache hit.
+  24h`, and reports `cached_tokens: 0`. On 2026-12-18 konacode sent one stable key in the body,
+  and the server still assigned a new key to each request and reported `cached_tokens: 0`. The
+  CLI sends the key in the header `session-id` too, so konacode now sends that header. A live run
+  the same day then showed one key in every reply, and 3,203 of 5,772 then 5,769 of 7,736 prompt
+  tokens cached. This item is closed.
 - The server sets `reasoning.effort: medium` and `reasoning.context: current_turn` when the
   request names neither. `output_tokens_details.reasoning_tokens` was 0 on both replies.
 

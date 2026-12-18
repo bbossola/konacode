@@ -20,8 +20,8 @@ public final class OpenAi {
 
     public static final String DEFAULT_MODEL = "gpt-5-mini";
     public static final String DEFAULT_BASE_URL = "https://api.openai.com/v1";
-    /** On the bundled list of the CLI, and one of the two models that take the plain Responses shape. */
-    public static final String DEFAULT_CODEX_MODEL = "gpt-5.5";
+    /** The first visible model of the list that the CLI fetched on 2026-12-18. The backend refused {@code gpt-5.5} that day. */
+    public static final String DEFAULT_CODEX_MODEL = "gpt-6.1-terra";
     public static final String DEFAULT_CODEX_BASE_URL = "https://chatgpt.com/backend-api/codex";
 
     /** The config and the codec for one process. The credential decides both. */
@@ -32,8 +32,9 @@ public final class OpenAi {
     }
 
     /**
-     * {@code cacheKey} names the session for the cache of the provider. Only the Responses API
-     * sends it, because a local server can refuse a field that it does not know.
+     * {@code cacheKey} names the session for the cache of the provider. Only a Codex login sends
+     * it, in the body and in the header {@code session-id}, because a local server can refuse a
+     * field that it does not know.
      */
     public static Provider fromEnvironment(Map<String, String> environment, Path home, String cacheKey) {
         return fromEnvironment(environment, home, cacheKey, Instant.now());
@@ -59,7 +60,7 @@ public final class OpenAi {
                 defaultBaseUrl = DEFAULT_BASE_URL;
             }
             case "codex" -> {
-                credential = CodexAuth.read(CodexAuth.file(environment, home), now);
+                credential = CodexAuth.read(CodexAuth.file(environment, home), now).withSession(cacheKey);
                 codec = new ResponsesCodec(mapper, cacheKey);
                 defaultModel = DEFAULT_CODEX_MODEL;
                 defaultBaseUrl = DEFAULT_CODEX_BASE_URL;

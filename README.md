@@ -175,7 +175,7 @@ on every command, so a large main model can have a small fast judge.
 
 `KONACODE_AUTH=codex` uses a ChatGPT subscription in place of the key. See
 [A ChatGPT subscription](#a-chatgpt-subscription). The defaults then change: the base URL is
-`https://chatgpt.com/backend-api/codex`, and the model is `gpt-5.5`.
+`https://chatgpt.com/backend-api/codex`, and the model is `gpt-6.1-terra`.
 
 Plus six system properties.
 
@@ -252,7 +252,7 @@ java -jar target/konacode.jar
 ```
 
 konacode reads the token that `codex login` wrote, and it speaks the Responses API of the Codex
-backend. The default model is `gpt-5.5`. `KONACODE_MODEL` picks another one; `codex` shows the
+backend. The default model is `gpt-6.1-terra`. `KONACODE_MODEL` picks another one; `codex` shows the
 list your plan allows. When the token is stale, konacode prints one line that says to run
 `codex login` again. konacode refreshes nothing, and it writes nothing into that file.
 

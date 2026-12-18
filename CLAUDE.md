@@ -12,7 +12,7 @@ extending any of them is a new class rather than a rewrite.
 
 ```bash
 sdk use java 21.0.2-open        # the default java on this machine is 11; konacode needs 21
-mvn test                        # 787 tests, all offline, no network
+mvn test                        # 789 tests, all offline, no network
 mvn package                     # produces an executable jar
 OPENAI_API_KEY=sk-... java -jar target/konacode.jar
 ```
@@ -109,11 +109,11 @@ and write a verdict of its own. A payload with nothing after it can forge nothin
 
 | Element | Kind | Definition |
 |---|---|---|
-| `OpenAi` | final class | `fromEnvironment(env, home, cacheKey)` reads `KONACODE_AUTH` and gives a `Provider(ClientConfig, Codec)`. The credential picks the defaults and the wire format: `gpt-5-mini`, `https://api.openai.com/v1` and Chat Completions for a key; `gpt-5.5`, `https://chatgpt.com/backend-api/codex` and the Responses API for a Codex token. The one place that knows `OPENAI_API_KEY`. |
+| `OpenAi` | final class | `fromEnvironment(env, home, cacheKey)` reads `KONACODE_AUTH` and gives a `Provider(ClientConfig, Codec)`. The credential picks the defaults and the wire format: `gpt-5-mini`, `https://api.openai.com/v1` and Chat Completions for a key; `gpt-6.1-terra`, `https://chatgpt.com/backend-api/codex` and the Responses API for a Codex token. The one place that knows `OPENAI_API_KEY`. |
 | `ChatCompletionsCodec` | final class, implements `Codec`, pure | Translates `Message`/`ToolSpec` to request JSON and response JSON back to `AssistantMessage`. **Contains no HTTP.** This is what makes the wire format testable against fixtures. Its path is `/chat/completions`. It serves the OpenAI platform, Ollama and every OpenAI-compatible server. It sends no reasoning item and no cache key. |
-| `ResponsesCodec` | implements `Codec` | The Responses API, as the Codex backend serves it. The system message becomes `instructions`, and the other messages become `input` items. Every request sends `store: false` and `stream: true`, because the CLI never sends a request that does not stream. The reply is the whole SSE body, read after the stream closes. A finished `message` item adds text, and a finished `function_call` item adds a `ToolCall`. `response.failed` and `response.incomplete` are an `LlmException`, and so is a body with no `response.completed`. It asks for the encrypted reasoning, keeps each item on the `AssistantMessage`, and sends it back before the text and the calls of its reply, and only when the reply holds one of them. It writes the cache key it received as `prompt_cache_key`; `Main` makes one key for each session. |
+| `ResponsesCodec` | implements `Codec` | The Responses API, as the Codex backend serves it. The system message becomes `instructions`, and the other messages become `input` items. Every request sends `store: false` and `stream: true`, because the CLI never sends a request that does not stream. The reply is the whole SSE body, read after the stream closes. A finished `message` item adds text, and a finished `function_call` item adds a `ToolCall`. `response.failed` and `response.incomplete` are an `LlmException`, and so is a body with no `response.completed`. It asks for the encrypted reasoning, keeps each item on the `AssistantMessage`, and sends it back before the text and the calls of its reply, and only when the reply holds one of them. It writes the cache key it received as `prompt_cache_key`; `Main` makes one key for each session, and `CodexToken` also sends it as `session-id`. |
 | `ApiKey` | record, implements `Credential` | `Authorization: Bearer <key>`, and no hint. Checked for presence and nothing else, so a local server that ignores the key still works. |
-| `CodexToken` | record, implements `Credential` | `Authorization`, `ChatGPT-Account-ID`, `originator: konacode` and `User-Agent: konacode`. konacode never claims to be the Codex CLI. `hint(401)` is the `codex login` sentence. |
+| `CodexToken` | record, implements `Credential` | `Authorization`, `ChatGPT-Account-ID`, `originator: konacode` and `User-Agent: konacode`, and `session-id` when `withSession` gave one. The CLI sends the cache key there too, and on 2026-12-18 the backend ignored `prompt_cache_key` in the body. konacode never claims to be the Codex CLI. `hint(401)` is the `codex login` sentence. |
 | `CodexAuth` | final class | `read(Path, Instant)` reads `auth.json` once at start, and refuses it with one line when the file is missing, is not a ChatGPT login, lacks a field, or holds a token whose `exp` claim has passed. Every refusal ends with "Run `codex login`, then start konacode again." It holds no refresh, no write and no network. `file(env, home)` resolves `$CODEX_HOME/auth.json`, the way the CLI does. |
 
 ### `dev.konacode.tools`
