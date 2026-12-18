@@ -113,7 +113,7 @@ public final class Main {
         SystemMessage system = new SystemMessage(systemPrompt(workspace.root()));
         Conversation conversation = new Conversation(system);
         Trace kona = new NamedTrace("kona", trace);
-        Judge judge = new AgentJudge(judgeClient, workspace.root(), trace, cancellation);
+        Judge judge = new AgentJudge(judgeClient, workspace.root(), outputs, trace, cancellation);
         JudgePolicy judgePolicy = new JudgePolicy(new EffectPolicy(), judge, kona);
         SelectedPolicy policies = new SelectedPolicy(judgePolicy);
 
