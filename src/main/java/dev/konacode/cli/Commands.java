@@ -28,7 +28,7 @@ final class Commands {
     private static final Set<String> TAKES_AN_ARGUMENT = Set.of("/skill", "/trace", "/policy");
 
     private final Conversation conversation;
-    private final Message systemMessage;
+    private final List<Message> opening;
     private final ToolRegistry registry;
     private final SkillRegistry skills;
     private final Ui ui;
@@ -37,11 +37,11 @@ final class Commands {
     private final JudgePolicy judge;
     private final Compaction compaction;
 
-    Commands(Conversation conversation, Message systemMessage, ToolRegistry registry,
+    Commands(Conversation conversation, List<Message> opening, ToolRegistry registry,
              SkillRegistry skills, Ui ui, Level fileLevel, SelectedPolicy policies,
              JudgePolicy judge, Compaction compaction) {
         this.conversation = conversation;
-        this.systemMessage = systemMessage;
+        this.opening = List.copyOf(opening);
         this.registry = registry;
         this.skills = skills;
         this.ui = ui;
@@ -206,7 +206,7 @@ final class Commands {
     }
 
     private void clear() {
-        conversation.restart(List.of(systemMessage));
+        conversation.restart(opening);
         ui.showAnswer("The conversation is empty.");
     }
 

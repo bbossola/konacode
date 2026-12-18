@@ -12,7 +12,7 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * Replaces the conversation with the system message and a summary the model wrote.
+ * Replaces the conversation with its opening and a summary the model wrote.
  *
  * <p>It lives here because {@link Cancellation#arm} is package-private: only this package decides
  * where an interrupt is safe. It sends no tool, so the model cannot act while it summarizes. It
@@ -37,13 +37,14 @@ public final class Compaction {
     static final String ACKNOWLEDGEMENT = "Understood.";
 
     private final LlmClient client;
-    private final Message systemMessage;
+    private final List<Message> opening;
     private final Conversation conversation;
     private final Cancellation cancellation;
 
-    public Compaction(LlmClient client, Message systemMessage, Conversation conversation, Cancellation cancellation) {
+    /** @param opening the messages before the first message the user typed. In the default mode it is the system message only. */
+    public Compaction(LlmClient client, List<Message> opening, Conversation conversation, Cancellation cancellation) {
         this.client = Objects.requireNonNull(client, "client");
-        this.systemMessage = Objects.requireNonNull(systemMessage, "systemMessage");
+        this.opening = List.copyOf(opening);
         this.conversation = Objects.requireNonNull(conversation, "conversation");
         this.cancellation = Objects.requireNonNull(cancellation, "cancellation");
     }
@@ -51,12 +52,12 @@ public final class Compaction {
     /**
      * Asks the model for the summary, and restarts the conversation with it.
      *
-     * @return the summary, or empty when the conversation holds the system message only
+     * @return the summary, or empty when the conversation holds the opening only
      * @throws LlmException when the provider fails, or when the reply holds no summary
      */
     public Optional<String> compact() {
         List<Message> history = conversation.messages();
-        if (history.size() <= 1) {
+        if (history.size() <= opening.size()) {
             return Optional.empty();
         }
         List<Message> request = new ArrayList<>(history);
@@ -66,7 +67,10 @@ public final class Compaction {
             throw new LlmException("The model gave no summary.");
         }
         String summary = reply.text().strip();
-        conversation.restart(List.of(systemMessage, new UserMessage(FRAME + summary), new AssistantMessage(ACKNOWLEDGEMENT, List.of())));
+        List<Message> restarted = new ArrayList<>(opening);
+        restarted.add(new UserMessage(FRAME + summary));
+        restarted.add(new AssistantMessage(ACKNOWLEDGEMENT, List.of()));
+        conversation.restart(restarted);
         return Optional.of(summary);
     }
 

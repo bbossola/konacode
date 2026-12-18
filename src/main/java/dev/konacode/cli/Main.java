@@ -9,6 +9,7 @@ import dev.konacode.agent.Conversation;
 import dev.konacode.agent.PlanTool;
 import dev.konacode.agent.TurnBudget;
 import dev.konacode.llm.LlmClient;
+import dev.konacode.llm.Message;
 import dev.konacode.llm.Message.SystemMessage;
 import dev.konacode.llm.http.Client;
 import dev.konacode.llm.openai.OpenAi;
@@ -111,6 +112,7 @@ public final class Main {
                 new RunCommand(workspace, cancellation, commandTimeout, RunCommand.SH, RunCommand.DESCRIPTION, outputs),
                 new PlanTool(budget));
         SystemMessage system = new SystemMessage(systemPrompt(workspace.root()));
+        List<Message> opening = List.of(system);
         Conversation conversation = new Conversation(system);
         Trace kona = new NamedTrace("kona", trace);
         Judge judge = new AgentJudge(judgeClient, workspace.root(), outputs, trace, cancellation);
@@ -119,8 +121,8 @@ public final class Main {
 
         Agent agent = new Agent(client, registry, policies, new Approvals(ui), conversation, kona,
                 cancellation, budget);
-        Commands commands = new Commands(conversation, system, registry, skills, ui, fileLevel,
-                policies, judgePolicy, new Compaction(client, system, conversation, cancellation));
+        Commands commands = new Commands(conversation, opening, registry, skills, ui, fileLevel,
+                policies, judgePolicy, new Compaction(client, opening, conversation, cancellation));
 
         return new Repl(agent, ui, cancellation, commands);
     }

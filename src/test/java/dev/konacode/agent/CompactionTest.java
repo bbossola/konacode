@@ -37,7 +37,7 @@ class CompactionTest {
         List<Message> before = conversation.messages();
         FakeLlmClient client = new FakeLlmClient().replyText("The user read pom.xml.");
 
-        new Compaction(client, SYSTEM, conversation, new Cancellation()).compact();
+        new Compaction(client, List.of(SYSTEM), conversation, new Cancellation()).compact();
 
         List<Message> sent = client.receivedHistories().get(0);
         assertEquals(before, sent.subList(0, before.size()));
@@ -50,7 +50,7 @@ class CompactionTest {
         Conversation conversation = conversationWithOneTurn();
         FakeLlmClient client = new FakeLlmClient().replyText("The user read pom.xml.\n");
 
-        Optional<String> summary = new Compaction(client, SYSTEM, conversation, new Cancellation()).compact();
+        Optional<String> summary = new Compaction(client, List.of(SYSTEM), conversation, new Cancellation()).compact();
 
         assertEquals(Optional.of("The user read pom.xml."), summary);
         List<Message> expected = List.of(SYSTEM, new UserMessage(Compaction.FRAME + "The user read pom.xml."), new AssistantMessage(Compaction.ACKNOWLEDGEMENT, List.of()));
@@ -62,7 +62,7 @@ class CompactionTest {
         Conversation conversation = conversationWithOneTurn();
         List<Message> before = conversation.messages();
         FakeLlmClient client = new FakeLlmClient().failWith(new LlmException("HTTP 500"));
-        Compaction compaction = new Compaction(client, SYSTEM, conversation, new Cancellation());
+        Compaction compaction = new Compaction(client, List.of(SYSTEM), conversation, new Cancellation());
 
         LlmException thrown = assertThrows(LlmException.class, compaction::compact);
 
@@ -75,7 +75,7 @@ class CompactionTest {
         Conversation conversation = new Conversation(SYSTEM);
         FakeLlmClient client = new FakeLlmClient().replyText("never sent");
 
-        Optional<String> summary = new Compaction(client, SYSTEM, conversation, new Cancellation()).compact();
+        Optional<String> summary = new Compaction(client, List.of(SYSTEM), conversation, new Cancellation()).compact();
 
         assertEquals(Optional.empty(), summary);
         assertEquals(List.of(), client.receivedHistories());
@@ -87,7 +87,7 @@ class CompactionTest {
         Conversation conversation = conversationWithOneTurn();
         List<Message> before = conversation.messages();
         FakeLlmClient client = new FakeLlmClient().replyText("   ");
-        Compaction compaction = new Compaction(client, SYSTEM, conversation, new Cancellation());
+        Compaction compaction = new Compaction(client, List.of(SYSTEM), conversation, new Cancellation());
 
         LlmException thrown = assertThrows(LlmException.class, compaction::compact);
 
@@ -100,7 +100,7 @@ class CompactionTest {
         Conversation conversation = conversationWithOneTurn();
         List<Message> before = conversation.messages();
         FakeLlmClient client = new FakeLlmClient().reply(new AssistantMessage("summary", List.of(new ToolCall("c2", "read_file", "{}"))));
-        Compaction compaction = new Compaction(client, SYSTEM, conversation, new Cancellation());
+        Compaction compaction = new Compaction(client, List.of(SYSTEM), conversation, new Cancellation());
 
         assertThrows(LlmException.class, compaction::compact);
 
@@ -118,7 +118,7 @@ class CompactionTest {
                 })
                 .replyText("a summary");
 
-        new Compaction(client, SYSTEM, conversationWithOneTurn(), cancellation).compact();
+        new Compaction(client, List.of(SYSTEM), conversationWithOneTurn(), cancellation).compact();
 
         assertTrue(wasInterrupted[0], "the thread inside chat must be interrupted");
         assertFalse(Thread.interrupted(), "disarm must clear the interrupt status");
@@ -128,7 +128,7 @@ class CompactionTest {
     void leavesNoInterruptBehindWhenTheCallFails() {
         Cancellation cancellation = new Cancellation();
         FakeLlmClient client = new FakeLlmClient().beforeReply(cancellation::request).failWith(new LlmException("interrupted"));
-        Compaction compaction = new Compaction(client, SYSTEM, conversationWithOneTurn(), cancellation);
+        Compaction compaction = new Compaction(client, List.of(SYSTEM), conversationWithOneTurn(), cancellation);
 
         assertThrows(LlmException.class, compaction::compact);
 
@@ -140,5 +140,32 @@ class CompactionTest {
         assertTrue(Compaction.PROMPT.contains("every file you changed"), Compaction.PROMPT);
         assertTrue(Compaction.PROMPT.contains("Do not call a tool."), Compaction.PROMPT);
         assertTrue(Compaction.PROMPT.contains("Leave out the contents of files"), Compaction.PROMPT);
+    }
+
+    @Test
+    void keepsTheOpeningAndPutsTheSummaryAfterIt() {
+        UserMessage context = new UserMessage("<context></context>");
+        AssistantMessage understood = new AssistantMessage("Understood.", List.of());
+        Conversation conversation = new Conversation(SYSTEM, context, understood);
+        conversation.add(new UserMessage("read pom.xml"));
+        conversation.add(new AssistantMessage("It is a Maven project.", List.of()));
+        FakeLlmClient client = new FakeLlmClient().replyText("The user read pom.xml.");
+
+        new Compaction(client, List.of(SYSTEM, context, understood), conversation, new Cancellation()).compact();
+
+        assertEquals(List.of(SYSTEM, context, understood, new UserMessage(Compaction.FRAME + "The user read pom.xml."), new AssistantMessage(Compaction.ACKNOWLEDGEMENT, List.of())),
+                conversation.messages());
+    }
+
+    @Test
+    void aConversationThatHoldsOnlyTheOpeningSendsNothing() {
+        UserMessage context = new UserMessage("<context></context>");
+        AssistantMessage understood = new AssistantMessage("Understood.", List.of());
+        FakeLlmClient client = new FakeLlmClient();
+
+        Optional<String> summary = new Compaction(client, List.of(SYSTEM, context, understood), new Conversation(SYSTEM, context, understood), new Cancellation()).compact();
+
+        assertEquals(Optional.empty(), summary);
+        assertEquals(List.of(), client.receivedHistories());
     }
 }

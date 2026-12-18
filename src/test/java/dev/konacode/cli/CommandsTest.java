@@ -46,16 +46,24 @@ class CommandsTest {
     private SelectedPolicy selected;
 
     private Commands commands(RecordingUi ui, Conversation conversation) {
-        return commands(ui, conversation, (history, tools) -> new AssistantMessage("The summary.", List.of()));
+        return commands(ui, conversation, List.of(SYSTEM));
     }
 
     private Commands commands(RecordingUi ui, Conversation conversation, LlmClient client) {
+        return commands(ui, conversation, client, List.of(SYSTEM));
+    }
+
+    private Commands commands(RecordingUi ui, Conversation conversation, List<Message> opening) {
+        return commands(ui, conversation, (history, tools) -> new AssistantMessage("The summary.", List.of()), opening);
+    }
+
+    private Commands commands(RecordingUi ui, Conversation conversation, LlmClient client, List<Message> opening) {
         Workspace workspace = new Workspace(root);
         Workspace skillRoot = new Workspace(root.resolve("skills"));
         selected = new SelectedPolicy(new EffectPolicy());
         JudgePolicy judge = new JudgePolicy(new EffectPolicy(), (ask, userText) -> ask, Trace.NONE);
-        Compaction compaction = new Compaction(client, SYSTEM, conversation, new Cancellation());
-        return new Commands(conversation, SYSTEM,
+        Compaction compaction = new Compaction(client, opening, conversation, new Cancellation());
+        return new Commands(conversation, opening,
                 ToolRegistry.of(new ListFiles(workspace, StopCheck.NEVER),
                         new ReadFile(workspace, StopCheck.NEVER)),
                 new SkillRegistry(skillRoot), ui, Level.BASIC, selected, judge, compaction);
@@ -123,6 +131,17 @@ class CommandsTest {
 
         assertEquals(1, conversation.messages().size());
         assertEquals(SYSTEM, conversation.messages().get(0));
+    }
+
+    @Test
+    void clearKeepsTheOpeningAndRemovesTheRest() {
+        List<Message> opening = List.of(SYSTEM, new UserMessage("<context></context>"), new AssistantMessage("Understood.", List.of()));
+        Conversation conversation = new Conversation(opening.toArray(Message[]::new));
+        conversation.add(new UserMessage("forget me"));
+
+        commands(new RecordingUi(), conversation, opening).run("/clear");
+
+        assertEquals(opening, conversation.messages());
     }
 
     @Test
