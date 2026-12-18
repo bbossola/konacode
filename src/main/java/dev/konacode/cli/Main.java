@@ -103,7 +103,7 @@ public final class Main {
                 new ReadFile(workspace, cancellation),
                 new EditFile(workspace, cancellation),
                 new DeleteFile(workspace),
-                new RunCommand(workspace, cancellation, commandTimeout),
+                new RunCommand(workspace, cancellation, commandTimeout, RunCommand.SH, RunCommand.DESCRIPTION),
                 new PlanTool(budget));
         SystemMessage system = new SystemMessage(systemPrompt(workspace.root()));
         Conversation conversation = new Conversation(system);

@@ -10,7 +10,7 @@ import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Runs one shell line with {@code sh -c}, and gives back what it printed.
+ * Runs one shell line with the shell that it received, and gives back what it printed.
  *
  * <p>A shell line, and not an argument list. The model writes a shell line, because every example
  * it read is a shell line. A list would also refuse a pipe and refuse {@code &&}, and the model
@@ -36,14 +36,57 @@ public final class RunCommand implements Tool {
     /** Each character makes the line mean something else on another day. */
     private static final String EXPANDING = "$`*?[~";
 
+    /** {@code sh -c}. The default list uses it, so the default mode does not change. */
+    public static final String SH = "sh";
+
+    /** {@code bash -c}. A large model writes bash, and {@code sh} can be {@code dash}, which refuses it. */
+    public static final String BASH = "bash";
+
+    /**
+     * For a list that also holds the file tools. {@code {shell}} becomes the shell of the tool, so
+     * a description cannot name a shell that the tool does not use.
+     */
+    public static final String DESCRIPTION = """
+            Run a shell command in the project directory and give back what it printed. \
+            Use this to build the project, to run the tests, or to run a program. \
+            Do not use this to read a file, to list a folder, to change a file or to \
+            delete a file. The tools read_file, list_files, edit_file and delete_file \
+            do those, and konacode judges the path that each one touches. \
+            The command runs with {shell}, so a pipe, `&&` and `;` all work. \
+            Standard output and standard error come back together, and the last line is \
+            `<exit N>`, where N is the exit code. \
+            A process that keeps running after the command finishes may lose its output, \
+            so run a job in the background only when you do not need what it prints. \
+            When konacode stops the command, the reply holds what the command printed \
+            before it stopped. \
+            A command that ends with a non-zero exit code is normal output, and not an \
+            error: read the output and decide what to do. \
+            The command gets no standard input, so a command that waits for input fails at \
+            once. Long output keeps the first part and the last part.""";
+
+    /** For a list that holds no other tool, so it names none. {@code {timeout}} becomes the limit in seconds. */
+    public static final String DESCRIPTION_WITHOUT_FILE_TOOLS = """
+            Run a shell command in the project directory and give back what it printed. \
+            The command runs with {shell}. Standard output and standard error come back together. \
+            The last line is `<exit N>`, where N is the exit code. \
+            konacode stops the command after timeout_seconds. The default and the maximum are both {timeout} seconds. \
+            For a job that must keep running, start it in the background and send its output to a file: \
+            `nohup CMD > LOG 2>&1 &`. Read the file later. A timeout does not stop that job. \
+            The command gets no standard input. Long output keeps the first part and the last part, and the \
+            mark between them names a file that holds all of it.""";
+
     private final Workspace workspace;
     private final StopCheck stop;
     private final Duration timeout;
+    private final String shell;
+    private final String description;
 
-    public RunCommand(Workspace workspace, StopCheck stop, Duration timeout) {
+    public RunCommand(Workspace workspace, StopCheck stop, Duration timeout, String shell, String description) {
         this.workspace = Objects.requireNonNull(workspace, "workspace");
         this.stop = Objects.requireNonNull(stop, "stop");
         this.timeout = Objects.requireNonNull(timeout, "timeout");
+        this.shell = Objects.requireNonNull(shell, "shell");
+        this.description = Objects.requireNonNull(description, "description");
     }
 
     @Override
@@ -53,23 +96,7 @@ public final class RunCommand implements Tool {
 
     @Override
     public String description() {
-        return """
-                Run a shell command in the project directory and give back what it printed. \
-                Use this to build the project, to run the tests, or to run a program. \
-                Do not use this to read a file, to list a folder, to change a file or to \
-                delete a file. The tools read_file, list_files, edit_file and delete_file \
-                do those, and konacode judges the path that each one touches. \
-                The command runs with `sh -c`, so a pipe, `&&` and `;` all work. \
-                Standard output and standard error come back together, and the last line is \
-                `<exit N>`, where N is the exit code. \
-                A process that keeps running after the command finishes may lose its output, \
-                so run a job in the background only when you do not need what it prints. \
-                When konacode stops the command, the reply holds what the command printed \
-                before it stopped. \
-                A command that ends with a non-zero exit code is normal output, and not an \
-                error: read the output and decide what to do. \
-                The command gets no standard input, so a command that waits for input fails at \
-                once. Long output keeps the first part and the last part.""";
+        return description.replace("{shell}", "`" + shell + " -c`").replace("{timeout}", Long.toString(timeout.toSeconds()));
     }
 
     @Override
@@ -105,7 +132,7 @@ public final class RunCommand implements Tool {
         }
         Process process;
         try {
-            process = new ProcessBuilder("sh", "-c", line)
+            process = new ProcessBuilder(shell, "-c", line)
                     .directory(workspace.root().toFile())
                     .redirectErrorStream(true)
                     .start();

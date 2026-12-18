@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -41,7 +42,11 @@ class RunCommandTest {
     }
 
     private RunCommand tool() {
-        return new RunCommand(new Workspace(root), StopCheck.NEVER, Duration.ofSeconds(10));
+        return tool(StopCheck.NEVER, Duration.ofSeconds(10));
+    }
+
+    private RunCommand tool(StopCheck stop, Duration timeout) {
+        return new RunCommand(new Workspace(root), stop, timeout, RunCommand.SH, RunCommand.DESCRIPTION);
     }
 
     @Test
@@ -226,8 +231,7 @@ class RunCommandTest {
 
     @Test
     void aCommandThatPassesTheTimeoutIsStopped() {
-        RunCommand tool = new RunCommand(new Workspace(root), StopCheck.NEVER,
-                Duration.ofMillis(200));
+        RunCommand tool = tool(StopCheck.NEVER, Duration.ofMillis(200));
 
         ToolResult result = tool.execute(command("sleep 30"));
 
@@ -238,7 +242,7 @@ class RunCommandTest {
 
     @Test
     void theUserStopsACommandThatRuns() {
-        RunCommand tool = new RunCommand(new Workspace(root), STOPPED, Duration.ofSeconds(30));
+        RunCommand tool = tool(STOPPED, Duration.ofSeconds(30));
 
         ToolResult result = tool.execute(command("sleep 30"));
 
@@ -249,7 +253,7 @@ class RunCommandTest {
 
     @Test
     void aStopEndsTheCommandQuickly() {
-        RunCommand tool = new RunCommand(new Workspace(root), STOPPED, Duration.ofSeconds(30));
+        RunCommand tool = tool(STOPPED, Duration.ofSeconds(30));
         long started = System.nanoTime();
 
         tool.execute(command("sleep 30"));
@@ -260,7 +264,7 @@ class RunCommandTest {
 
     @Test
     void anInterruptFromTheUserReadsAsAStop() {
-        RunCommand tool = new RunCommand(new Workspace(root), STOPPED, Duration.ofSeconds(30));
+        RunCommand tool = tool(STOPPED, Duration.ofSeconds(30));
         Thread.currentThread().interrupt();
 
         ToolResult result = tool.execute(command("sleep 30"));
@@ -271,8 +275,7 @@ class RunCommandTest {
 
     @Test
     void anInterruptWithNoUserStopReadsAsAnInterrupt() {
-        RunCommand tool = new RunCommand(new Workspace(root), StopCheck.NEVER,
-                Duration.ofSeconds(30));
+        RunCommand tool = tool(StopCheck.NEVER, Duration.ofSeconds(30));
         Thread.currentThread().interrupt();
 
         ToolResult result = tool.execute(command("sleep 30"));
@@ -285,7 +288,7 @@ class RunCommandTest {
     void aStoppedCommandGivesBackWhatItPrinted() {
         // The trailing sleep lets the drain thread read "working" before the first stop question,
         // 50 ms after the start. Without it the test depends on a race.
-        RunCommand tool = new RunCommand(new Workspace(root), STOPPED, Duration.ofSeconds(30));
+        RunCommand tool = tool(STOPPED, Duration.ofSeconds(30));
 
         ToolResult result = tool.execute(command("echo working; sleep 30"));
 
@@ -296,7 +299,7 @@ class RunCommandTest {
 
     @Test
     void aCommandStoppedBeforeItPrintsGivesNoEmptyMarker() {
-        RunCommand tool = new RunCommand(new Workspace(root), STOPPED, Duration.ofSeconds(30));
+        RunCommand tool = tool(STOPPED, Duration.ofSeconds(30));
 
         ToolResult result = tool.execute(command("sleep 30"));
 
@@ -307,8 +310,7 @@ class RunCommandTest {
     @Test
     void aTimedOutCommandLeavesNoChildBehind() throws Exception {
         Path marker = root.resolve("timeout-marker.txt");
-        RunCommand tool = new RunCommand(new Workspace(root), StopCheck.NEVER,
-                Duration.ofMillis(200));
+        RunCommand tool = tool(StopCheck.NEVER, Duration.ofMillis(200));
 
         tool.execute(command("sh -c 'sleep 0.3; echo late > " + marker + "'"));
         Thread.sleep(1000);
@@ -319,11 +321,41 @@ class RunCommandTest {
     @Test
     void aStoppedCommandLeavesNoChildBehind() throws Exception {
         Path marker = root.resolve("marker.txt");
-        RunCommand tool = new RunCommand(new Workspace(root), STOPPED, Duration.ofSeconds(30));
+        RunCommand tool = tool(STOPPED, Duration.ofSeconds(30));
 
         tool.execute(command("sh -c 'sleep 0.3; echo late > " + marker + "'"));
         Thread.sleep(1000);
 
         assertFalse(Files.exists(marker), "the child of the shell must be destroyed too");
+    }
+
+    @Test
+    void theDefaultDescriptionNamesShAndHoldsNoPlaceholder() {
+        String text = tool().description();
+
+        assertTrue(text.contains("The command runs with `sh -c`, so a pipe"), text);
+        assertFalse(text.contains("{"), text);
+    }
+
+    @Test
+    void theDescriptionWithoutFileToolsNamesTheShellAndTheTimeoutAndNoOtherTool() {
+        String text = new RunCommand(new Workspace(root), StopCheck.NEVER, Duration.ofSeconds(600), RunCommand.BASH, RunCommand.DESCRIPTION_WITHOUT_FILE_TOOLS).description();
+
+        assertTrue(text.contains("The command runs with `bash -c`."), text);
+        assertTrue(text.contains("The default and the maximum are both 600 seconds."), text);
+        for (String other : List.of("read_file", "list_files", "edit_file", "delete_file", "plan")) {
+            assertFalse(text.contains(other), other);
+        }
+        assertFalse(text.contains("{"), text);
+    }
+
+    @Test
+    void theToolRunsTheShellThatItReceived() {
+        RunCommand bash = new RunCommand(new Workspace(root), StopCheck.NEVER, Duration.ofSeconds(10), RunCommand.BASH, RunCommand.DESCRIPTION);
+
+        String text = assertInstanceOf(ToolResult.Ok.class, bash.execute(command("[[ -n $BASH_VERSION ]] && echo bash"))).text();
+
+        assertTrue(text.startsWith("bash\n"), text);
+        assertTrue(text.endsWith("<exit 0>"), text);
     }
 }
