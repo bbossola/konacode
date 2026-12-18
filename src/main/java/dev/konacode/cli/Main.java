@@ -10,6 +10,7 @@ import dev.konacode.agent.Conversation;
 import dev.konacode.agent.Meter;
 import dev.konacode.agent.PlanTool;
 import dev.konacode.agent.Prices;
+import dev.konacode.agent.Transcript;
 import dev.konacode.agent.TurnBudget;
 import dev.konacode.llm.LlmClient;
 import dev.konacode.llm.Message;
@@ -46,6 +47,7 @@ import java.time.Instant;
 import java.time.InstantSource;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 public final class Main {
@@ -54,6 +56,7 @@ public final class Main {
     static final int DEFAULT_MAX_ITERATIONS_WHEN_PLANNING = 24;
     static final int DEFAULT_MAX_TRACE_FILES = 100;
     static final int DEFAULT_MAX_OUTPUT_FOLDERS = 100;
+    static final int DEFAULT_MAX_TRANSCRIPTS = 100;
     static final Duration DEFAULT_COMMAND_TIMEOUT = Duration.ofSeconds(600);
 
     /** The same as FreeHand {@code max_turns}. A pipe has no {@code esc}, so a model that does not stop must end at a limit. */
@@ -113,13 +116,17 @@ public final class Main {
 
         Path outputs = FullOutput.sessionFolder(konacodeHome().resolve("outputs"), DEFAULT_MAX_OUTPUT_FOLDERS, Instant.now());
 
+        Optional<Path> transcript = mode == Mode.FREEHAND
+                ? Optional.of(Transcript.file(konacodeHome().resolve("transcripts"), DEFAULT_MAX_TRANSCRIPTS, Instant.now()))
+                : Optional.empty();
+
         try (ui; file) {
             // Inside the try, so a failure to read the folders closes the interface and the trace file.
             String context = mode == Mode.FREEHAND ? ProjectContext.block(workspace.root(), konacodeHome(), skills, os(), LocalDate.now()) : "";
             HttpClient http = HttpClient.newBuilder().connectTimeout(provider.config().timeout()).build();
             Clients clients = clients(provider, http, trace);
             build(clients.loop(), clients.judge(), skills, ui, fileLevel, cancellation,
-                    budget, trace, workspace, commandTimeout, outputs, mode, context, notes).run();
+                    budget, trace, workspace, commandTimeout, outputs, mode, context, notes, transcript).run();
         } catch (Exception e) {
             System.err.println(e.getMessage());
             System.exit(1);
@@ -129,7 +136,8 @@ public final class Main {
     static Repl build(LlmClient client, LlmClient judgeClient, SkillRegistry skills, Ui ui,
                        Level fileLevel, Cancellation cancellation, TurnBudget budget, Trace trace,
                        Workspace workspace, Duration commandTimeout, Path outputs) {
-        return build(client, judgeClient, skills, ui, fileLevel, cancellation, budget, trace, workspace, commandTimeout, outputs, Mode.DEFAULT, "", ContextNotes.NONE);
+        return build(client, judgeClient, skills, ui, fileLevel, cancellation, budget, trace, workspace, commandTimeout, outputs, Mode.DEFAULT, "", ContextNotes.NONE,
+                Optional.empty());
     }
 
     /**
@@ -144,8 +152,12 @@ public final class Main {
      */
     static Repl build(LlmClient client, LlmClient judgeClient, SkillRegistry skills, Ui ui,
                        Level fileLevel, Cancellation cancellation, TurnBudget budget, Trace trace,
-                       Workspace workspace, Duration commandTimeout, Path outputs, Mode mode, String context, ContextNotes notes) {
+                       Workspace workspace, Duration commandTimeout, Path outputs, Mode mode, String context, ContextNotes notes,
+                       Optional<Path> transcript) {
         boolean freehand = mode == Mode.FREEHAND;
+        if (freehand && transcript.isEmpty()) {
+            throw new IllegalArgumentException("FreeHand mode needs a transcript file.");
+        }
         ToolRegistry registry = freehand
                 ? ToolRegistry.of(new RunCommand(workspace, cancellation, commandTimeout, RunCommand.BASH, RunCommand.DESCRIPTION_WITHOUT_FILE_TOOLS, outputs))
                 : ToolRegistry.of(
@@ -155,15 +167,17 @@ public final class Main {
                         new DeleteFile(workspace),
                         new RunCommand(workspace, cancellation, commandTimeout, RunCommand.SH, RunCommand.DESCRIPTION, outputs),
                         new PlanTool(budget));
-        SystemMessage system = new SystemMessage(freehand ? freehandPrompt(workspace.root()) : systemPrompt(workspace.root()));
+        SystemMessage system = new SystemMessage(freehand ? freehandPrompt(workspace.root(), transcript.get()) : systemPrompt(workspace.root()));
         List<Message> opening = freehand ? List.of(system, new UserMessage(context), new AssistantMessage(Compaction.ACKNOWLEDGEMENT, List.of())) : List.of(system);
         Conversation conversation = new Conversation(opening.toArray(Message[]::new));
         Trace kona = new NamedTrace("kona", trace);
-        Judge judge = new AgentJudge(judgeClient, workspace.root(), outputs, trace, cancellation);
+        Transcript file = freehand ? new Transcript(transcript.get(), conversation, kona) : null;
+        Judge judge = new AgentJudge(judgeClient, workspace.root(), outputs, transcript, trace, cancellation);
         JudgePolicy judgePolicy = new JudgePolicy(new EffectPolicy(), judge, kona);
         SelectedPolicy policies = new SelectedPolicy(judgePolicy);
 
-        Agent agent = new Agent(client, registry, policies, new Approvals(ui), conversation, kona, cancellation, budget, notes);
+        Agent agent = new Agent(client, registry, policies, new Approvals(ui), conversation, kona, cancellation, budget,
+                freehand ? ContextNotes.both(file, notes) : notes, freehand ? Optional.of(file) : Optional.empty());
         Commands commands = new Commands(conversation, opening, registry, skills, ui, fileLevel,
                 policies, judgePolicy, new Compaction(client, opening, conversation, cancellation));
 
@@ -188,12 +202,20 @@ public final class Main {
      * The standing instruction of FreeHand mode. It describes the runtime and gives no advice, so
      * every decision about the work stays with the model. {@code MainTest} pins it.
      */
-    static String freehandPrompt(Path directory) {
+    static String freehandPrompt(Path directory, Path transcript) {
         return """
                 You are konacode, a coding agent. You run inside a small loop. The loop sends this conversation to \
-                you, runs the tool that you call, and adds the result. How you do the task is your decision.
+                you, runs the tool that you call, and adds the result. How you do the task, and how you use your \
+                context, is your decision.
 
                 The working directory is %s. The tool is run_command.
+
+                Your context is in the file %s. It holds every message after this one, as JSON. konacode writes it \
+                before each request. You can edit it to remove, shorten or reorder any message. When the file \
+                changed, konacode sends your version, then the messages that came after its last write, and a line \
+                that starts with <transcript: says whether konacode used your edit. Keep each tool result after the \
+                call that made it. You can remove a reasoning item, and you cannot change one. A good context holds \
+                only what the task needs.
 
                 At the end of the last tool result of each request, konacode adds one line that starts with <meter:. \
                 It gives the context size and the tokens of this session, the cost when konacode knows the price \
@@ -201,7 +223,7 @@ public final class Main {
 
                 When the task is done, reply without a tool call. That reply ends the turn, so say what you made \
                 and where.
-                """.formatted(directory);
+                """.formatted(directory, transcript);
     }
 
     /**

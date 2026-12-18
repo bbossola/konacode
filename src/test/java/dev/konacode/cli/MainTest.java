@@ -590,20 +590,27 @@ class MainTest {
 
     private static final String CONTEXT = "<context>\n</context>";
 
+    private Path transcript() {
+        return elsewhere.resolve("transcripts/t.json");
+    }
+
     private void freehand(LlmClient client, RecordingUi ui, ContextNotes notes) {
         Workspace workspace = new Workspace(root);
         SkillRegistry skills = new SkillRegistry(new Workspace(root.resolve("skills")));
         Main.build(client, new ScriptedClient(), skills, ui, Level.OFF, new Cancellation(), new TurnBudget(1000, 1000), Trace.NONE, workspace, Duration.ofSeconds(600), outputs,
-                Main.Mode.FREEHAND, CONTEXT, notes).run();
+                Main.Mode.FREEHAND, CONTEXT, notes, Optional.of(transcript())).run();
     }
 
     @Test
     void theFreehandPromptDescribesTheRuntimeAndGivesNoAdvice() {
-        String prompt = Main.freehandPrompt(root);
+        String prompt = Main.freehandPrompt(root, transcript());
 
         assertTrue(prompt.startsWith("You are konacode, a coding agent. You run inside a small loop."), prompt);
         assertTrue(prompt.contains("The working directory is " + root + ". The tool is run_command."), prompt);
         assertTrue(prompt.contains("one line that starts with <meter:"), prompt);
+        assertTrue(prompt.contains("Your context is in the file " + transcript() + "."), prompt);
+        assertTrue(prompt.contains("Keep each tool result after the call that made it."), prompt);
+        assertTrue(prompt.contains("You can remove a reasoning item, and you cannot change one."), prompt);
         assertTrue(prompt.contains("When the task is done, reply without a tool call."), prompt);
         assertFalse(prompt.contains("plan"), prompt);
         assertFalse(prompt.contains("edit_file"), prompt);
@@ -616,12 +623,22 @@ class MainTest {
         freehand(client, new RecordingUi("hello"), ContextNotes.NONE);
 
         List<Message> history = client.histories.get(0);
-        assertEquals(new Message.SystemMessage(Main.freehandPrompt(new Workspace(root).root())), history.get(0));
+        assertEquals(new Message.SystemMessage(Main.freehandPrompt(new Workspace(root).root(), transcript())), history.get(0));
         assertEquals(new Message.UserMessage(CONTEXT), history.get(1));
         assertEquals(new AssistantMessage("Understood.", List.of()), history.get(2));
         assertEquals(new Message.UserMessage("hello"), history.get(3));
         assertEquals(List.of("run_command"), client.tools.get(0).stream().map(ToolSpec::name).toList());
         assertTrue(client.tools.get(0).get(0).description().contains("The command runs with `bash -c`."), client.tools.get(0).get(0).description());
+    }
+
+    @Test
+    void theFreehandLoopWritesTheTranscriptBeforeTheRequest() throws IOException {
+        freehand(new ScriptedClient().reply(new AssistantMessage("hi", List.of())), new RecordingUi("hello"), ContextNotes.NONE);
+
+        String file = Files.readString(transcript());
+        assertTrue(file.contains("\"text\" : \"" + CONTEXT.replace("\n", "\\n") + "\""), file);
+        assertTrue(file.contains("\"text\" : \"hello\""), file);
+        assertFalse(file.contains("You are konacode"), file);
     }
 
     @Test
