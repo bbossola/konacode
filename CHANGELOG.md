@@ -10,7 +10,8 @@ request. The default mode does not change. `/clear` and `/compact` keep the cont
 FreeHand mode exits with one line when `bash` is not on the `PATH`, and when
 `konacode.maxIterations.whenPlanning` is set, because the mode has no plan tool.
 The model can edit its own context. konacode writes the conversation to a file in
-`~/.konacode/transcripts/` before each request, and uses an edit that passes four checks.
+`~/.konacode/transcripts/` before each request. It uses an edit only when the shape of the file,
+the order of the calls and their results, and the reasoning items are correct.
 
 ### `/compact`
 

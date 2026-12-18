@@ -15,13 +15,16 @@ import dev.konacode.trace.Trace;
 import dev.konacode.trace.TraceEvent.TranscriptEdited;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
@@ -249,17 +252,25 @@ public final class Transcript implements ContextNotes {
         if (digest == null) {
             return Optional.empty();
         }
-        if (Files.isSymbolicLink(file)) {
-            return refuse(turn, "The file is a symbolic link.");
-        }
         byte[] bytes;
         try {
-            if (Files.size(file) > MAX_BYTES) {
-                return refuse(turn, "The file is larger than 16 MB.");
+            BasicFileAttributes attributes = Files.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            if (attributes.isSymbolicLink()) {
+                return refuse(turn, "The file is a symbolic link.");
             }
-            bytes = Files.readAllBytes(file);
+            // A read of a FIFO waits for a writer, and esc cannot stop that wait.
+            if (!attributes.isRegularFile()) {
+                return refuse(turn, "The file is not a regular file.");
+            }
+            try (InputStream in = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
+                bytes = in.readNBytes((int) MAX_BYTES + 1);
+            }
         } catch (IOException e) {
             return refuse(turn, "konacode cannot read the file.");
+        }
+        // The bound is on the read and not on the size, so a file that grows after the check cannot pass it.
+        if (bytes.length > MAX_BYTES) {
+            return refuse(turn, "The file is larger than 16 MB.");
         }
         if (Arrays.equals(sha256(bytes), digest)) {
             return Optional.empty();
@@ -289,7 +300,7 @@ public final class Transcript implements ContextNotes {
         written = List.copyOf(edited);
         digest = sha256(bytes);
         trace.emit(new TranscriptEdited(turn, true, before, edited.size(), ""));
-        return Optional.of("<transcript: konacode used your edit, " + before + " messages before, " + edited.size() + " after>");
+        return Optional.of("<transcript: konacode used your edit. Messages before the edit: " + before + ". Messages after the edit: " + edited.size() + ".>");
     }
 
     /** konacode keeps the messages it had, and writes them again, so a refusal is reported once. */
@@ -299,7 +310,11 @@ public final class Transcript implements ContextNotes {
         return Optional.of("<transcript: konacode did not use your edit. " + reason + ">");
     }
 
-    /** The provider encrypts a reasoning item and refuses one that it did not write, so the model can remove an item and cannot change one. */
+    /**
+     * The provider encrypts a reasoning item and refuses one that it did not write, so the model can
+     * remove an item and cannot change one. It also refuses two input items with one id, so the
+     * model cannot copy one.
+     */
     private void checkReasoning(List<Message> edited) throws Refused {
         Set<String> known = new HashSet<>();
         for (Message message : written) {
@@ -307,9 +322,17 @@ public final class Transcript implements ContextNotes {
                 known.addAll(assistant.reasoning());
             }
         }
+        Set<String> seen = new HashSet<>();
         for (int index = 0; index < edited.size(); index++) {
-            if (edited.get(index) instanceof AssistantMessage assistant && !known.containsAll(assistant.reasoning())) {
-                throw new Refused("Message " + (index + 1) + " holds a reasoning item that konacode did not write.");
+            if (edited.get(index) instanceof AssistantMessage assistant) {
+                for (String item : assistant.reasoning()) {
+                    if (!known.contains(item)) {
+                        throw new Refused("Message " + (index + 1) + " holds a reasoning item that konacode did not write.");
+                    }
+                    if (!seen.add(item)) {
+                        throw new Refused("Message " + (index + 1) + " holds a reasoning item a second time.");
+                    }
+                }
             }
         }
     }
@@ -319,6 +342,7 @@ public final class Transcript implements ContextNotes {
      * that is open at the end is the call that runs now, so it needs no result yet.
      */
     static Optional<String> pairingFault(List<Message> messages) {
+        Set<String> ids = new HashSet<>();
         Set<String> open = new HashSet<>();
         int callAt = 0;
         for (int index = 0; index < messages.size(); index++) {
@@ -333,7 +357,12 @@ public final class Transcript implements ContextNotes {
                 return Optional.of("The call in message " + callAt + " has no result.");
             }
             if (message instanceof AssistantMessage assistant && assistant.hasToolCalls()) {
-                assistant.toolCalls().forEach(call -> open.add(call.id()));
+                for (ToolCall call : assistant.toolCalls()) {
+                    if (!ids.add(call.id())) {
+                        return Optional.of("The call in message " + (index + 1) + " has the id of an earlier call.");
+                    }
+                    open.add(call.id());
+                }
                 callAt = index + 1;
             }
         }

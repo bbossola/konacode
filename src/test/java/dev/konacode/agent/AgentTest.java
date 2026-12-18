@@ -1062,6 +1062,24 @@ class AgentTest {
         List<Message> second = client.receivedHistories().get(1);
         assertEquals(new UserMessage("short"), second.get(1));
         assertEquals(call, second.get(2));
-        assertEquals(new ToolMessage("c1", "written\n<transcript: konacode used your edit, 1 messages before, 1 after>"), second.get(3));
+        assertEquals(new ToolMessage("c1", "written\n<transcript: konacode used your edit. Messages before the edit: 1. Messages after the edit: 1.>"), second.get(3));
+    }
+
+    @Test
+    void whenAnEarlierCallOfAReplyEditsTheFileTheLineGoesOnTheLastResultOnly() {
+        Conversation conversation = new Conversation(new SystemMessage("You are konacode."));
+        Path file = transcripts.resolve("t.json");
+        Transcript transcript = new Transcript(file, conversation, Trace.NONE);
+        AssistantMessage calls = new AssistantMessage("", List.of(new ToolCall("c1", "write", "{}"), new ToolCall("c2", "echo", "{}")));
+        FakeLlmClient client = new FakeLlmClient().reply(calls).replyText("done");
+        WriteTool write = new WriteTool(file, "{\"messages\":[{\"role\":\"user\",\"text\":\"short\"}]}");
+        Agent agent = new Agent(client, ToolRegistry.of(write, new EchoTool("echo")), new AllowAllPolicy(), refusesToAsk(), conversation, new RecordingTrace(), new Cancellation(),
+                new TurnBudget(8, 8), transcript, Optional.of(transcript));
+
+        agent.respond("a long first message");
+
+        String line = "<transcript: konacode used your edit. Messages before the edit: 1. Messages after the edit: 1.>";
+        List<Message> second = client.receivedHistories().get(1);
+        assertEquals(List.of(new UserMessage("short"), calls, new ToolMessage("c1", "written"), new ToolMessage("c2", "echo:\n" + line)), second.subList(1, second.size()));
     }
 }

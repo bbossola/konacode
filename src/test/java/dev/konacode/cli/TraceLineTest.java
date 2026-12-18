@@ -67,7 +67,7 @@ class TraceLineTest {
 
     @Test
     void showsAnEditOfTheTranscript() {
-        assertEquals("transcript edited and used, 42 messages before, 17 after", TraceLine.of(new TranscriptEdited(3, true, 42, 17, "")));
+        assertEquals("transcript edited and used, messages before: 42, after: 17", TraceLine.of(new TranscriptEdited(3, true, 42, 17, "")));
         assertEquals("transcript edited and refused: The file is not valid JSON.", TraceLine.of(new TranscriptEdited(3, false, 42, 17, "The file is not valid JSON.")));
     }
 

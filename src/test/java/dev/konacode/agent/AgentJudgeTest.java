@@ -149,7 +149,8 @@ class AgentJudgeTest {
     @Test
     void inFreehandModeTheJsonHoldsTheTranscriptPath() {
         client.replyText("allow\nRoutine.");
-        AgentJudge judge = new AgentJudge(client, Path.of("/home/b/projects/konacode"), Path.of("/home/b/.konacode/outputs/s"), Optional.of(Path.of("/home/b/.konacode/transcripts/s.json")), Trace.NONE, new Cancellation());
+        Optional<Path> transcript = Optional.of(Path.of("/home/b/.konacode/transcripts/s.json"));
+        AgentJudge judge = new AgentJudge(client, Path.of("/home/b/projects/konacode"), Path.of("/home/b/.konacode/outputs/s"), transcript, Trace.NONE, new Cancellation());
 
         judge.judge(ask("mvn -q test"), "run the tests");
 

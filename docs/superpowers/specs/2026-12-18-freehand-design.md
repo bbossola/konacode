@@ -302,7 +302,7 @@ loop gives the judge the `userText` it received, and not the text in the convers
 konacode adds one line to the end of the last `ToolMessage` of the iteration, the way
 `RunCommand` adds `<exit N>`. The angle brackets say that konacode wrote the line.
 
-- `<transcript: konacode used your edit, 42 messages before, 17 after>`
+- `<transcript: konacode used your edit. Messages before the edit: 42. Messages after the edit: 17.>`
 - `<transcript: konacode did not use your edit. The tool result for call_7 does not follow its call.>`
 
 The line names one fault, and no word that the model wrote. An `Err` that the model reads is

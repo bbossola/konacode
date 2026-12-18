@@ -610,7 +610,7 @@ class MainTest {
         assertTrue(prompt.contains("one line that starts with <meter:"), prompt);
         assertTrue(prompt.contains("Your context is in the file " + transcript() + "."), prompt);
         assertTrue(prompt.contains("Keep each tool result after the call that made it."), prompt);
-        assertTrue(prompt.contains("You can remove a reasoning item, and you cannot change one."), prompt);
+        assertTrue(prompt.contains("You can remove a reasoning item, and you cannot change or copy one."), prompt);
         assertTrue(prompt.contains("When the task is done, reply without a tool call."), prompt);
         assertFalse(prompt.contains("plan"), prompt);
         assertFalse(prompt.contains("edit_file"), prompt);

@@ -211,10 +211,11 @@ public final class Main {
                 The working directory is %s. The tool is run_command.
 
                 Your context is in the file %s. It holds every message after this one, as JSON. konacode writes it \
-                before each request. You can edit it to remove, shorten or reorder any message. When the file \
-                changed, konacode sends your version, then the messages that came after its last write, and a line \
-                that starts with <transcript: says whether konacode used your edit. Keep each tool result after the \
-                call that made it. You can remove a reasoning item, and you cannot change one. A good context holds \
+                before each request. You can edit it to remove, shorten or reorder any message. konacode checks an \
+                edit at the end of the request in which you made it. It then uses your version, followed by the \
+                messages that came after its last write, or it keeps its own version. A line that starts with \
+                <transcript: in the last tool result says which. Keep each tool result after the call that made it. \
+                You can remove a reasoning item, and you cannot change or copy one. A good context holds \
                 only what the task needs.
 
                 At the end of the last tool result of each request, konacode adds one line that starts with <meter:. \

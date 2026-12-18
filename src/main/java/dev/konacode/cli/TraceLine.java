@@ -50,7 +50,7 @@ final class TraceLine {
             case Judged e -> e.verdict() + " " + Ansi.oneLine(e.toolName()) + " " + e.millis()
                     + "ms " + Ansi.oneLine(e.toolOperand());
             case TranscriptEdited e -> e.used()
-                    ? "transcript edited and used, " + e.before() + " messages before, " + e.after() + " after"
+                    ? "transcript edited and used, messages before: " + e.before() + ", after: " + e.after()
                     : "transcript edited and refused: " + e.reason();
             case FromAgent e -> e.agent() + "> " + of(e.event());
         };

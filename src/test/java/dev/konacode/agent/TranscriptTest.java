@@ -9,6 +9,7 @@ import dev.konacode.llm.ToolCall;
 import dev.konacode.trace.TraceEvent;
 import dev.konacode.trace.TraceEvent.TranscriptEdited;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
@@ -17,6 +18,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.concurrent.TimeUnit;
 import java.util.List;
 import java.util.stream.Stream;
 
@@ -80,7 +82,9 @@ class TranscriptTest {
 
     @Test
     void anAssistantMessageWithNoCallsAndNoReasoningNeedsOnlyItsText() throws Exception {
-        assertEquals(List.of(new AssistantMessage("done", List.of())), Transcript.decode("{\"messages\":[{\"role\":\"assistant\",\"text\":\"done\"}]}".getBytes(StandardCharsets.UTF_8)));
+        byte[] bytes = "{\"messages\":[{\"role\":\"assistant\",\"text\":\"done\"}]}".getBytes(StandardCharsets.UTF_8);
+
+        assertEquals(List.of(new AssistantMessage("done", List.of())), Transcript.decode(bytes));
     }
 
     private static final SystemMessage SYSTEM = new SystemMessage("You are konacode.");
@@ -138,7 +142,7 @@ class TranscriptTest {
         List<String> lines = transcript.after(2, 1);
 
         assertEquals(List.of(SYSTEM, new UserMessage("short"), new UserMessage("next"), call), conversation.messages());
-        assertEquals(List.of("<transcript: konacode used your edit, 2 messages before, 1 after>"), lines);
+        assertEquals(List.of("<transcript: konacode used your edit. Messages before the edit: 2. Messages after the edit: 1.>"), lines);
         assertEquals(List.of(new TranscriptEdited(2, true, 2, 1, "")), events);
     }
 
@@ -157,8 +161,8 @@ class TranscriptTest {
     void anEditThatRemovesAReasoningItemIsUsed() throws IOException {
         Conversation conversation = new Conversation(SYSTEM);
         Transcript transcript = written(conversation, EVERY_KIND.toArray(Message[]::new));
-        String without = new String(Transcript.encode(EVERY_KIND), StandardCharsets.UTF_8).replace("\"reasoning\" : [ \"" + REASONING.replace("\"", "\\\"") + "\" ]", "\"reasoning\" : [ ]");
-        edit(without);
+        String item = "\"reasoning\" : [ \"" + REASONING.replace("\"", "\\\"") + "\" ]";
+        edit(new String(Transcript.encode(EVERY_KIND), StandardCharsets.UTF_8).replace(item, "\"reasoning\" : [ ]"));
 
         transcript.after(1, 1);
 
@@ -171,7 +175,8 @@ class TranscriptTest {
         List<String> edits = List.of(
                 "not json",
                 "{\"messages\":[{\"role\":\"tool\",\"toolCallId\":\"c9\",\"content\":\"x\"}]}",
-                "{\"messages\":[{\"role\":\"assistant\",\"text\":\"\",\"toolCalls\":[{\"id\":\"c9\",\"name\":\"run_command\",\"arguments\":\"{}\"}]},{\"role\":\"user\",\"text\":\"x\"}]}",
+                "{\"messages\":[{\"role\":\"assistant\",\"text\":\"\",\"toolCalls\":[{\"id\":\"c9\",\"name\":\"run_command\",\"arguments\":\"{}\"}]},"
+                        + "{\"role\":\"user\",\"text\":\"x\"}]}",
                 changedReasoning);
         List<String> reasons = List.of(
                 "The file is not valid JSON.",
@@ -262,5 +267,42 @@ class TranscriptTest {
         try (Stream<Path> left = Files.list(folder)) {
             assertEquals(List.of("2026-01-03T00-00-00-000.json", "notes.json"), left.map(path -> path.getFileName().toString()).sorted().toList());
         }
+    }
+
+    /** A provider refuses two input items with one id, so a copied item would make every later request fail. */
+    @Test
+    void aReasoningItemThatTheEditCopiesIsRefused() throws Exception {
+        Conversation conversation = new Conversation(SYSTEM);
+        Transcript transcript = written(conversation, EVERY_KIND.toArray(Message[]::new));
+        List<Message> copied = new ArrayList<>(EVERY_KIND);
+        copied.add(new AssistantMessage("again", List.of(), List.of(REASONING)));
+        edit(new String(Transcript.encode(copied), StandardCharsets.UTF_8));
+
+        assertEquals(List.of("<transcript: konacode did not use your edit. Message 5 holds a reasoning item a second time.>"), transcript.after(1, 1));
+    }
+
+    @Test
+    void aCallWithTheIdOfAnEarlierCallIsRefused() throws Exception {
+        Conversation conversation = new Conversation(SYSTEM);
+        Transcript transcript = written(conversation, EVERY_KIND.toArray(Message[]::new));
+        List<Message> repeated = new ArrayList<>(EVERY_KIND);
+        repeated.add(new AssistantMessage("", List.of(new ToolCall("call_1", "run_command", "{}"))));
+        repeated.add(new ToolMessage("call_1", "x"));
+        edit(new String(Transcript.encode(repeated), StandardCharsets.UTF_8));
+
+        assertEquals(List.of("<transcript: konacode did not use your edit. The call in message 5 has the id of an earlier call.>"), transcript.after(1, 1));
+    }
+
+    /** A read of a FIFO waits for a writer, and esc cannot stop that wait, so konacode never opens one. */
+    @Test
+    @Timeout(value = 10, unit = TimeUnit.SECONDS, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void aFileThatIsNotARegularFileIsRefusedAtOnce() throws Exception {
+        Conversation conversation = new Conversation(SYSTEM);
+        Transcript transcript = written(conversation, new UserMessage("hello"));
+        Files.delete(file());
+        assertEquals(0, new ProcessBuilder("mkfifo", file().toString()).start().waitFor());
+
+        assertEquals(List.of("<transcript: konacode did not use your edit. The file is not a regular file.>"), transcript.after(1, 1));
+        assertTrue(Files.isRegularFile(file()), "konacode writes a real file again");
     }
 }

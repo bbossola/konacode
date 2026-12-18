@@ -86,7 +86,11 @@ public final class Agent {
         this(client, registry, policy, approvals, conversation, trace, cancellation, budget, notes, Optional.empty());
     }
 
-    /** @param transcript the file that the model can edit. The loop writes it before each request. In FreeHand mode the same object is also part of {@code notes}, so the line about an edit goes to the last tool result. */
+    /**
+     * @param transcript the file that the model can edit. The loop writes it before each request. In
+     *     FreeHand mode the same object is also part of {@code notes}, so the line about an edit goes to
+     *     the last tool result.
+     */
     public Agent(LlmClient client,
                  ToolRegistry registry,
                  ToolPolicy policy,
