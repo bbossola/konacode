@@ -9,6 +9,7 @@ import dev.konacode.trace.TraceEvent.ReplyReceived;
 import dev.konacode.trace.TraceEvent.RequestSent;
 import dev.konacode.trace.TraceEvent.RetryRequested;
 import dev.konacode.trace.TraceEvent.TokensUsed;
+import dev.konacode.trace.TraceEvent.TranscriptEdited;
 import dev.konacode.trace.TraceEvent.ToolCalled;
 import dev.konacode.trace.TraceEvent.ToolFinished;
 import dev.konacode.trace.TraceEvent.TurnEnded;
@@ -194,6 +195,14 @@ public final class JsonlTrace implements Trace {
                 node.put("verdict", e.verdict());
                 node.put("millis", e.millis());
                 node.put("toolOperand", e.toolOperand());
+            }
+            case TranscriptEdited e -> {
+                node.put("event", "transcript_edited");
+                node.put("turn", e.turn());
+                node.put("used", e.used());
+                node.put("before", e.before());
+                node.put("after", e.after());
+                node.put("reason", e.reason());
             }
             case FromAgent e -> {
                 node.put("agent", e.agent());

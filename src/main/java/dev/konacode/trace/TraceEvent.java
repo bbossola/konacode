@@ -39,6 +39,12 @@ public sealed interface TraceEvent {
     /** What the judge answered about one call, and the time it took. The operand is last, because the model wrote it. */
     record Judged(String toolName, String verdict, long millis, String toolOperand) implements TraceEvent {}
 
+    /**
+     * The model or the user edited the transcript file. {@code reason} is empty when konacode used
+     * the edit. konacode writes every word of it, so it needs no cut.
+     */
+    record TranscriptEdited(int turn, boolean used, int before, int after, String reason) implements TraceEvent {}
+
     /** One event, and the agent that made it. konacode runs more than one agent. */
     record FromAgent(String agent, TraceEvent event) implements TraceEvent {}
 }
