@@ -5,11 +5,17 @@ import dev.konacode.agent.AgentJudge;
 import dev.konacode.agent.Approvals;
 import dev.konacode.agent.Cancellation;
 import dev.konacode.agent.Compaction;
+import dev.konacode.agent.ContextNotes;
 import dev.konacode.agent.Conversation;
+import dev.konacode.agent.Meter;
 import dev.konacode.agent.PlanTool;
+import dev.konacode.agent.Prices;
 import dev.konacode.agent.TurnBudget;
 import dev.konacode.llm.LlmClient;
+import dev.konacode.llm.Message;
+import dev.konacode.llm.Message.AssistantMessage;
 import dev.konacode.llm.Message.SystemMessage;
+import dev.konacode.llm.Message.UserMessage;
 import dev.konacode.llm.http.Client;
 import dev.konacode.llm.openai.OpenAi;
 import dev.konacode.policy.EffectPolicy;
@@ -30,11 +36,15 @@ import dev.konacode.trace.Level;
 import dev.konacode.trace.NamedTrace;
 import dev.konacode.trace.Trace;
 
+import java.io.File;
 import java.io.IOException;
 import java.net.http.HttpClient;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.InstantSource;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
@@ -46,20 +56,33 @@ public final class Main {
     static final int DEFAULT_MAX_OUTPUT_FOLDERS = 100;
     static final Duration DEFAULT_COMMAND_TIMEOUT = Duration.ofSeconds(600);
 
+    /** The same as FreeHand {@code max_turns}. A pipe has no {@code esc}, so a model that does not stop must end at a limit. */
+    static final int DEFAULT_MAX_ITERATIONS_FREEHAND = 1000;
+
+    /** What konacode decides for the model. FreeHand mode leaves the decisions to the model. */
+    enum Mode { DEFAULT, FREEHAND }
+
     private Main() {
     }
 
     public static void main(String[] args) {
         Cancellation cancellation = new Cancellation();
         OpenAi.Provider provider;
+        Mode mode;
         TurnBudget budget;
+        Prices prices;
         Level traceLevel;
         int maxTraceFiles;
         Duration commandTimeout;
         Ui ui;
         try {
             provider = OpenAi.fromEnvironment(System.getenv(), Path.of(System.getProperty("user.home")), UUID.randomUUID().toString());
-            budget = budget();
+            mode = mode();
+            budget = budget(mode);
+            if (mode == Mode.FREEHAND) {
+                requireBash(System.getenv("PATH"));
+            }
+            prices = mode == Mode.FREEHAND ? Prices.read(konacodeHome().resolve("prices.json")) : Prices.NONE;
             traceLevel = Level.configured();
             maxTraceFiles = maxTraceFiles();
             commandTimeout = commandTimeout();
@@ -71,9 +94,16 @@ public final class Main {
         }
 
         Trace file = JsonlTrace.open(traceLevel,
-                Path.of(System.getProperty("user.home"), ".konacode", "traces"),
+                konacodeHome().resolve("traces"),
                 maxTraceFiles, System.err);
         Trace trace = Trace.fanOut(ui, file);
+        ContextNotes notes = ContextNotes.NONE;
+        if (mode == Mode.FREEHAND) {
+            // The meter is a sink, so it reads every event before a level cuts it.
+            Meter meter = new Meter(prices, InstantSource.system());
+            trace = Trace.fanOut(ui, file, meter);
+            notes = meter;
+        }
         // JsonlTrace.open falls back to Trace.NONE when it cannot open the file, so the
         // configured level is not always the level the file got.
         Level fileLevel = file == Trace.NONE ? Level.OFF : traceLevel;
@@ -81,17 +111,25 @@ public final class Main {
         Workspace workspace = workspace();
         SkillRegistry skills = new SkillRegistry(new Workspace(skillsRoot()));
 
-        Path outputs = FullOutput.sessionFolder(Path.of(System.getProperty("user.home"), ".konacode", "outputs"), DEFAULT_MAX_OUTPUT_FOLDERS, Instant.now());
+        Path outputs = FullOutput.sessionFolder(konacodeHome().resolve("outputs"), DEFAULT_MAX_OUTPUT_FOLDERS, Instant.now());
 
         try (ui; file) {
+            // Inside the try, so a failure to read the folders closes the interface and the trace file.
+            String context = mode == Mode.FREEHAND ? ProjectContext.block(workspace.root(), konacodeHome(), skills, os(), LocalDate.now()) : "";
             HttpClient http = HttpClient.newBuilder().connectTimeout(provider.config().timeout()).build();
             Clients clients = clients(provider, http, trace);
             build(clients.loop(), clients.judge(), skills, ui, fileLevel, cancellation,
-                    budget, trace, workspace, commandTimeout, outputs).run();
+                    budget, trace, workspace, commandTimeout, outputs, mode, context, notes).run();
         } catch (Exception e) {
             System.err.println(e.getMessage());
             System.exit(1);
         }
+    }
+
+    static Repl build(LlmClient client, LlmClient judgeClient, SkillRegistry skills, Ui ui,
+                       Level fileLevel, Cancellation cancellation, TurnBudget budget, Trace trace,
+                       Workspace workspace, Duration commandTimeout, Path outputs) {
+        return build(client, judgeClient, skills, ui, fileLevel, cancellation, budget, trace, workspace, commandTimeout, outputs, Mode.DEFAULT, "", ContextNotes.NONE);
     }
 
     /**
@@ -99,28 +137,35 @@ public final class Main {
      * {@link ToolRegistry}, both rooted at the same {@code workspace}. A registry built anywhere
      * else could resolve a call the policy allowed to a different place. A test gives this its own
      * collaborators to prove the loop and the command share the policy.
+     *
+     * <p>FreeHand mode gives the model one bash tool, a prompt with no advice, an opening that holds
+     * {@code context}, and the {@code notes} after each request. The default mode ignores
+     * {@code context}.
      */
     static Repl build(LlmClient client, LlmClient judgeClient, SkillRegistry skills, Ui ui,
                        Level fileLevel, Cancellation cancellation, TurnBudget budget, Trace trace,
-                       Workspace workspace, Duration commandTimeout, Path outputs) {
-        ToolRegistry registry = ToolRegistry.of(
-                new ListFiles(workspace, cancellation),
-                new ReadFile(workspace, cancellation),
-                new EditFile(workspace, cancellation),
-                new DeleteFile(workspace),
-                new RunCommand(workspace, cancellation, commandTimeout, RunCommand.SH, RunCommand.DESCRIPTION, outputs),
-                new PlanTool(budget));
-        SystemMessage system = new SystemMessage(systemPrompt(workspace.root()));
-        Conversation conversation = new Conversation(system);
+                       Workspace workspace, Duration commandTimeout, Path outputs, Mode mode, String context, ContextNotes notes) {
+        boolean freehand = mode == Mode.FREEHAND;
+        ToolRegistry registry = freehand
+                ? ToolRegistry.of(new RunCommand(workspace, cancellation, commandTimeout, RunCommand.BASH, RunCommand.DESCRIPTION_WITHOUT_FILE_TOOLS, outputs))
+                : ToolRegistry.of(
+                        new ListFiles(workspace, cancellation),
+                        new ReadFile(workspace, cancellation),
+                        new EditFile(workspace, cancellation),
+                        new DeleteFile(workspace),
+                        new RunCommand(workspace, cancellation, commandTimeout, RunCommand.SH, RunCommand.DESCRIPTION, outputs),
+                        new PlanTool(budget));
+        SystemMessage system = new SystemMessage(freehand ? freehandPrompt(workspace.root()) : systemPrompt(workspace.root()));
+        List<Message> opening = freehand ? List.of(system, new UserMessage(context), new AssistantMessage(Compaction.ACKNOWLEDGEMENT, List.of())) : List.of(system);
+        Conversation conversation = new Conversation(opening.toArray(Message[]::new));
         Trace kona = new NamedTrace("kona", trace);
         Judge judge = new AgentJudge(judgeClient, workspace.root(), outputs, trace, cancellation);
         JudgePolicy judgePolicy = new JudgePolicy(new EffectPolicy(), judge, kona);
         SelectedPolicy policies = new SelectedPolicy(judgePolicy);
 
-        Agent agent = new Agent(client, registry, policies, new Approvals(ui), conversation, kona,
-                cancellation, budget);
-        Commands commands = new Commands(conversation, system, registry, skills, ui, fileLevel,
-                policies, judgePolicy, new Compaction(client, system, conversation, cancellation));
+        Agent agent = new Agent(client, registry, policies, new Approvals(ui), conversation, kona, cancellation, budget, notes);
+        Commands commands = new Commands(conversation, opening, registry, skills, ui, fileLevel,
+                policies, judgePolicy, new Compaction(client, opening, conversation, cancellation));
 
         return new Repl(agent, ui, cancellation, commands);
     }
@@ -136,6 +181,26 @@ public final class Main {
                 Use the plan tool before work that has several steps.
                 Read a file before you edit the file, because edit_file needs the exact text of old_str.
                 An <error> reports a failed tool call. Read the reason and try a different approach.
+                """.formatted(directory);
+    }
+
+    /**
+     * The standing instruction of FreeHand mode. It describes the runtime and gives no advice, so
+     * every decision about the work stays with the model. {@code MainTest} pins it.
+     */
+    static String freehandPrompt(Path directory) {
+        return """
+                You are konacode, a coding agent. You run inside a small loop. The loop sends this conversation to \
+                you, runs the tool that you call, and adds the result. How you do the task is your decision.
+
+                The working directory is %s. The tool is run_command.
+
+                At the end of the last tool result of each request, konacode adds one line that starts with <meter:. \
+                It gives the context size and the tokens of this session, the cost when konacode knows the price \
+                of the model, and the time of this turn.
+
+                When the task is done, reply without a tool call. That reply ends the turn, so say what you made \
+                and where.
                 """.formatted(directory);
     }
 
@@ -191,6 +256,42 @@ public final class Main {
                     + ") must be at least konacode.maxIterations (" + ordinary + ").");
         }
         return new TurnBudget(ordinary, whenPlanning);
+    }
+
+    /** A wrong value fails loudly, as every property does. */
+    static Mode mode() {
+        String configured = System.getProperty("konacode.mode", "default");
+        return switch (configured.trim()) {
+            case "default" -> Mode.DEFAULT;
+            case "freehand" -> Mode.FREEHAND;
+            default -> throw new IllegalArgumentException("konacode.mode must be default or freehand, but was: " + configured);
+        };
+    }
+
+    static int maxIterations(Mode mode) {
+        return mode == Mode.FREEHAND && System.getProperty("konacode.maxIterations") == null ? DEFAULT_MAX_ITERATIONS_FREEHAND : maxIterations();
+    }
+
+    /** FreeHand mode has no plan tool, so every turn has one limit, and a limit for a plan is a value that does nothing. */
+    static TurnBudget budget(Mode mode) {
+        if (mode == Mode.DEFAULT) {
+            return budget();
+        }
+        if (System.getProperty("konacode.maxIterations.whenPlanning") != null) {
+            throw new IllegalArgumentException("konacode.maxIterations.whenPlanning has no meaning in FreeHand mode, because there is no plan tool. Remove it.");
+        }
+        int max = maxIterations(mode);
+        return new TurnBudget(max, max);
+    }
+
+    /** FreeHand mode runs {@code bash -c}, so a machine with no bash fails at start and not at the first command. */
+    static void requireBash(String path) {
+        for (String folder : path == null ? new String[0] : path.split(File.pathSeparator)) {
+            if (!folder.isEmpty() && Files.isExecutable(Path.of(folder, "bash"))) {
+                return;
+            }
+        }
+        throw new IllegalArgumentException("konacode.mode=freehand runs bash -c, but konacode found no bash on the PATH.");
     }
 
     /** How many trace files konacode keeps. A wrong value is an error, as every property is. */
@@ -252,7 +353,15 @@ public final class Main {
     }
 
     static Path skillsRoot() {
-        return Path.of(System.getProperty("user.home"), ".konacode", "skills");
+        return konacodeHome().resolve("skills");
+    }
+
+    static Path konacodeHome() {
+        return Path.of(System.getProperty("user.home"), ".konacode");
+    }
+
+    private static String os() {
+        return System.getProperty("os.name") + " " + System.getProperty("os.version") + " (" + System.getProperty("os.arch") + ")";
     }
 
     /** The launch directory, and the skills folder, which a tool may read and never write. */

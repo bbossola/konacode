@@ -51,10 +51,10 @@ class ReplTest {
         Agent agent = new Agent(client, registry, new AllowAllPolicy(), new Approvals(ui),
                 conversation, ui, cancellation, 8);
         return new Repl(agent, ui, cancellation,
-                new Commands(conversation, SYSTEM, registry, skills, ui, Level.OFF,
+                new Commands(conversation, List.of(SYSTEM), registry, skills, ui, Level.OFF,
                         new SelectedPolicy(new AllowAllPolicy()),
                         new JudgePolicy(new EffectPolicy(), (ask, userText) -> ask, Trace.NONE),
-                        new Compaction(client, SYSTEM, conversation, cancellation)));
+                        new Compaction(client, List.of(SYSTEM), conversation, cancellation)));
     }
 
     @Test

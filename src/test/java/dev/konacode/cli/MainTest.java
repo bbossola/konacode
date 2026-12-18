@@ -2,6 +2,7 @@ package dev.konacode.cli;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.konacode.agent.Cancellation;
+import dev.konacode.agent.ContextNotes;
 import dev.konacode.agent.ToolApproval.Answer;
 import dev.konacode.agent.TurnBudget;
 import dev.konacode.llm.LlmClient;
@@ -33,6 +34,7 @@ import org.mockito.ArgumentMatchers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.io.File;
 import java.io.IOException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -73,6 +75,7 @@ class MainTest {
     private static final class ScriptedClient implements LlmClient {
         private final Deque<AssistantMessage> script = new ArrayDeque<>();
         final List<List<Message>> histories = new ArrayList<>();
+        final List<List<ToolSpec>> tools = new ArrayList<>();
 
         ScriptedClient reply(AssistantMessage message) {
             script.add(message);
@@ -82,6 +85,7 @@ class MainTest {
         @Override
         public AssistantMessage chat(List<Message> history, List<ToolSpec> tools) {
             histories.add(List.copyOf(history));
+            this.tools.add(List.copyOf(tools));
             AssistantMessage next = script.poll();
             return next != null ? next : new AssistantMessage("out of replies", List.of());
         }
@@ -104,6 +108,7 @@ class MainTest {
     @AfterEach
     void clearTheProperty() {
         System.clearProperty("konacode.ui");
+        System.clearProperty("konacode.mode");
     }
 
     @Test
@@ -333,7 +338,7 @@ class MainTest {
 
     @Test
     void rejectsAMalformedMaxIterationsPropertyRatherThanSilentlyDefaulting() {
-        withProperty("konacode.maxIterations", "eihgt", () -> assertThrows(IllegalArgumentException.class, Main::maxIterations));
+        withProperty("konacode.maxIterations", "eihgt", () -> assertThrows(IllegalArgumentException.class, () -> Main.maxIterations()));
     }
 
     @Test
@@ -440,7 +445,7 @@ class MainTest {
         withProperty("konacode.maxIterations", "30",
                 () -> withProperty("konacode.maxIterations.whenPlanning", null, () -> {
                     assertEquals(30, Main.maxIterationsWhenPlanning(), "a default must not refuse a value the user set");
-                    assertDoesNotThrow(Main::budget);
+                    assertDoesNotThrow(() -> Main.budget());
                 }));
     }
 
@@ -448,7 +453,7 @@ class MainTest {
     void aMaximumWhenPlanningBelowTheOrdinaryOneNamesBothProperties() {
         withProperty("konacode.maxIterations", "30",
                 () -> withProperty("konacode.maxIterations.whenPlanning", "10", () -> {
-                    IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class, Main::budget);
+                    IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class, () -> Main.budget());
                     assertTrue(thrown.getMessage().contains("konacode.maxIterations.whenPlanning (10)"), thrown.getMessage());
                     assertTrue(thrown.getMessage().contains("konacode.maxIterations (30)"), thrown.getMessage());
                 }));
@@ -529,5 +534,118 @@ class MainTest {
                 System.setProperty(name, previous);
             }
         }
+    }
+
+    @Test
+    void theModeIsDefaultWhenNothingIsSet() {
+        withProperty("konacode.mode", null, () -> assertEquals(Main.Mode.DEFAULT, Main.mode()));
+    }
+
+    @Test
+    void freehandSelectsTheFreehandMode() {
+        withProperty("konacode.mode", "freehand", () -> assertEquals(Main.Mode.FREEHAND, Main.mode()));
+    }
+
+    @Test
+    void aWrongModeFailsLoudly() {
+        withProperty("konacode.mode", "freehnad", () -> {
+            IllegalArgumentException e = assertThrows(IllegalArgumentException.class, Main::mode);
+            assertEquals("konacode.mode must be default or freehand, but was: freehnad", e.getMessage());
+        });
+    }
+
+    @Test
+    void theFreehandLimitDefaultsToOneThousand() {
+        withProperty("konacode.maxIterations", null, () -> assertEquals(1000, Main.maxIterations(Main.Mode.FREEHAND)));
+    }
+
+    @Test
+    void theFreehandBudgetUsesAConfiguredLimitForEveryTurn() {
+        withProperty("konacode.maxIterations", "3", () -> withProperty("konacode.maxIterations.whenPlanning", null,
+                () -> assertEquals(3, requests(Main.budget(Main.Mode.FREEHAND), readCall("1", root.resolve("missing.txt").toString())))));
+    }
+
+    @Test
+    void aMaximumWhenPlanningInFreehandModeFailsLoudly() {
+        withProperty("konacode.maxIterations.whenPlanning", "40", () -> {
+            IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> Main.budget(Main.Mode.FREEHAND));
+            assertEquals("konacode.maxIterations.whenPlanning has no meaning in FreeHand mode, because there is no plan tool. Remove it.", e.getMessage());
+        });
+    }
+
+    @Test
+    void bashOnThePathPassesTheCheck() throws IOException {
+        Path bin = Files.createDirectories(elsewhere.resolve("bin"));
+        Path bash = Files.writeString(bin.resolve("bash"), "#!/bin/sh\n");
+        bash.toFile().setExecutable(true);
+
+        assertDoesNotThrow(() -> Main.requireBash(root + File.pathSeparator + bin));
+    }
+
+    @Test
+    void noBashOnThePathFailsLoudly() {
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> Main.requireBash(root.toString()));
+        assertEquals("konacode.mode=freehand runs bash -c, but konacode found no bash on the PATH.", e.getMessage());
+    }
+
+    private static final String CONTEXT = "<context>\n</context>";
+
+    private void freehand(LlmClient client, RecordingUi ui, ContextNotes notes) {
+        Workspace workspace = new Workspace(root);
+        SkillRegistry skills = new SkillRegistry(new Workspace(root.resolve("skills")));
+        Main.build(client, new ScriptedClient(), skills, ui, Level.OFF, new Cancellation(), new TurnBudget(1000, 1000), Trace.NONE, workspace, Duration.ofSeconds(600), outputs,
+                Main.Mode.FREEHAND, CONTEXT, notes).run();
+    }
+
+    @Test
+    void theFreehandPromptDescribesTheRuntimeAndGivesNoAdvice() {
+        String prompt = Main.freehandPrompt(root);
+
+        assertTrue(prompt.startsWith("You are konacode, a coding agent. You run inside a small loop."), prompt);
+        assertTrue(prompt.contains("The working directory is " + root + ". The tool is run_command."), prompt);
+        assertTrue(prompt.contains("one line that starts with <meter:"), prompt);
+        assertTrue(prompt.contains("When the task is done, reply without a tool call."), prompt);
+        assertFalse(prompt.contains("plan"), prompt);
+        assertFalse(prompt.contains("edit_file"), prompt);
+    }
+
+    @Test
+    void theFreehandLoopSendsTheOpeningAndOneBashTool() {
+        ScriptedClient client = new ScriptedClient().reply(new AssistantMessage("hi", List.of()));
+
+        freehand(client, new RecordingUi("hello"), ContextNotes.NONE);
+
+        List<Message> history = client.histories.get(0);
+        assertEquals(new Message.SystemMessage(Main.freehandPrompt(new Workspace(root).root())), history.get(0));
+        assertEquals(new Message.UserMessage(CONTEXT), history.get(1));
+        assertEquals(new AssistantMessage("Understood.", List.of()), history.get(2));
+        assertEquals(new Message.UserMessage("hello"), history.get(3));
+        assertEquals(List.of("run_command"), client.tools.get(0).stream().map(ToolSpec::name).toList());
+        assertTrue(client.tools.get(0).get(0).description().contains("The command runs with `bash -c`."), client.tools.get(0).get(0).description());
+    }
+
+    @Test
+    void theFreehandToolListHoldsOnlyRunCommand() {
+        RecordingUi ui = new RecordingUi("/tools");
+
+        freehand(new ScriptedClient(), ui, ContextNotes.NONE);
+
+        String shown = String.join("\n", ui.answers);
+        assertTrue(shown.contains("run_command"), shown);
+        assertFalse(shown.contains("read_file"), shown);
+        assertFalse(shown.contains("plan"), shown);
+    }
+
+    @Test
+    void theFreehandLoopAddsTheNotesToTheToolResult() {
+        ScriptedClient client = new ScriptedClient()
+                .reply(new AssistantMessage("", List.of(new ToolCall("1", "run_command", "{\"command\":\"echo hi\",\"timeout_seconds\":null}"))))
+                .reply(new AssistantMessage("done", List.of()));
+
+        freehand(client, new RecordingUi("/policy allow-all", "say hi"), (turn, iteration) -> List.of("<meter: test>"));
+
+        String result = lastToolMessage(client.histories.get(1)).content();
+        assertTrue(result.startsWith("hi\n"), result);
+        assertTrue(result.endsWith("<meter: test>"), result);
     }
 }

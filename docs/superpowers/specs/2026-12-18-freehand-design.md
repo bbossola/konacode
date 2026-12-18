@@ -163,8 +163,9 @@ Your context is in the file {transcript}. konacode writes it before each request
 to remove, shorten or reorder any message. When the file changed, konacode sends your version.
 Keep each tool result after the call that made it. A good context holds only what the task needs.
 
-After each request, konacode adds one line that starts with <meter>. It gives the context size,
-the tokens and the cost of this session, and the time of this turn.
+At the end of the last tool result of each request, konacode adds one line that starts with
+<meter:. It gives the context size and the tokens of this session, the cost when konacode knows
+the price of the model, and the time of this turn.
 
 When the task is done, reply without a tool call. That reply ends the turn, so say what you made
 and where.

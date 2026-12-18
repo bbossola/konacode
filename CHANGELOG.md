@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### FreeHand mode
+
+`-Dkonacode.mode=freehand` gives the model one bash tool, a prompt with no advice, the context of
+the project in the first message, a limit of 1000 requests in a turn, and a meter line after each
+request. The default mode does not change. `/clear` and `/compact` keep the context block.
+FreeHand mode exits with one line when `bash` is not on the `PATH`, and when
+`konacode.maxIterations.whenPlanning` is set, because the mode has no plan tool.
+
 ### `/compact`
 
 konacode sends the whole conversation on each request, and a planned turn can add 48 messages.
