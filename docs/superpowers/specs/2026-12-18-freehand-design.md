@@ -1,7 +1,7 @@
 # The FreeHand mode — design
 
 **Date:** 2026-12-18
-**Status:** draft, for review
+**Status:** approved, pending implementation plan
 **Issue:** [#69](https://github.com/bbossola/konacode/issues/69)
 
 ## Problem
