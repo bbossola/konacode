@@ -18,12 +18,21 @@ public sealed interface Message {
     /** One line typed by the human. */
     record UserMessage(String text) implements Message {}
 
-    /** The model's reply: text, tool calls, or both. */
-    record AssistantMessage(String text, List<ToolCall> toolCalls) implements Message {
+    /**
+     * The model's reply: text, tool calls, or both. {@code reasoning} holds each reasoning item of
+     * the reply as the raw JSON that the provider wrote. konacode never reads inside an item, for
+     * the same reason that it never parses the arguments of a call.
+     */
+    record AssistantMessage(String text, List<ToolCall> toolCalls, List<String> reasoning) implements Message {
 
         public AssistantMessage {
             text = text == null ? "" : text;
             toolCalls = toolCalls == null ? List.of() : List.copyOf(toolCalls);
+            reasoning = reasoning == null ? List.of() : List.copyOf(reasoning);
+        }
+
+        public AssistantMessage(String text, List<ToolCall> toolCalls) {
+            this(text, toolCalls, List.of());
         }
 
         public boolean hasToolCalls() {

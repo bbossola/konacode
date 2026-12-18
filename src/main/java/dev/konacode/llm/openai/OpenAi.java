@@ -31,12 +31,16 @@ public final class OpenAi {
     private OpenAi() {
     }
 
-    public static Provider fromEnvironment(Map<String, String> environment, Path home) {
-        return fromEnvironment(environment, home, Instant.now());
+    /**
+     * {@code cacheKey} names the session for the cache of the provider. Only the Responses API
+     * sends it, because a local server can refuse a field that it does not know.
+     */
+    public static Provider fromEnvironment(Map<String, String> environment, Path home, String cacheKey) {
+        return fromEnvironment(environment, home, cacheKey, Instant.now());
     }
 
     /** {@code now} is a parameter, so a test can hold a token that expires at a known time. */
-    static Provider fromEnvironment(Map<String, String> environment, Path home, Instant now) {
+    static Provider fromEnvironment(Map<String, String> environment, Path home, String cacheKey, Instant now) {
         ObjectMapper mapper = new ObjectMapper();
         String auth = environment.getOrDefault("KONACODE_AUTH", "key");
         Credential credential;
@@ -56,7 +60,7 @@ public final class OpenAi {
             }
             case "codex" -> {
                 credential = CodexAuth.read(CodexAuth.file(environment, home), now);
-                codec = new ResponsesCodec(mapper);
+                codec = new ResponsesCodec(mapper, cacheKey);
                 defaultModel = DEFAULT_CODEX_MODEL;
                 defaultBaseUrl = DEFAULT_CODEX_BASE_URL;
             }

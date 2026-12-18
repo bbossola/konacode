@@ -51,13 +51,12 @@ reasoning for that turn should be carried into the next request, or it re-derive
 from scratch on every iteration of the loop — paying for it twice, in tokens and in coherence.
 Preserving it requires the passthrough field from section 1.
 
-**This is the next item, for the Responses codec.** The research on the Codex backend settled the
+**Built for the Responses codec,** in FreeHand step 2 (issue #69). The research on the Codex backend settled the
 question for that provider: the CLI sends `store: false` with `include: ["reasoning.encrypted_content"]`,
 the reasoning comes back as an encrypted item, and the CLI sends it back in `input` on the next
 request. So the passthrough field of section 1 is sufficient there, and `LlmClient` needs no notion
-of conversation state. `ResponsesCodec` asks for no reasoning item today. The change is: ask for it,
-carry it in the passthrough field, and write it back. Chat Completions has no such item, so that
-codec fills the field with nothing.
+of conversation state. `ResponsesCodec` asks for the item, keeps it in `AssistantMessage.reasoning`,
+and writes it back. Chat Completions has no such item, so that codec fills the field with nothing.
 
 ### Harness-side reasoning
 
@@ -251,9 +250,9 @@ in most applications. Design the codec so cache breakpoints have somewhere to go
 ## 6. A Codex provider on a ChatGPT subscription
 
 **Status:** built. See [the design](docs/superpowers/specs/2026-09-21-codex-design.md) and
-[the research](docs/research/2026-09-21-codex-subscription-api.md). Five things stayed out, and
-the first is the next task: the reasoning passthrough (sections 1 and 2), the refresh of the token,
-the live model list, a retry on a rate limit inside a stream, and a stable `prompt_cache_key`. The
+[the research](docs/research/2026-09-21-codex-subscription-api.md). Five things stayed out. The reasoning
+passthrough (sections 1 and 2) and a stable `prompt_cache_key` are now built. The refresh of the
+token, the live model list and a retry on a rate limit inside a stream are still out. The
 CLI treats a `response.failed` with the code `rate_limit_exceeded` or `slow_down` as transient;
 konacode retries on HTTP `429` only, and a subscription meets a usage limit more often than a key
 does.
@@ -267,9 +266,8 @@ answered. Three facts from the reply, which echoes the request as the server rea
   the model wrote `{"path":"."}`. A tool with an optional property is a tool with a required one
   under Codex.
 - The server assigns a new `prompt_cache_key` to each request, with `prompt_cache_retention:
-  24h`, and reports `cached_tokens: 0`. konacode sends the whole conversation on each request, so
-  one stable key for each session would make every iteration after the first a cache hit. That is
-  one field in `ResponsesCodec`, and the research names it.
+  24h`, and reports `cached_tokens: 0`. konacode now sends one stable key for each session, so
+  every iteration after the first can be a cache hit.
 - The server sets `reasoning.effort: medium` and `reasoning.context: current_turn` when the
   request names neither. `output_tokens_details.reasoning_tokens` was 0 on both replies.
 

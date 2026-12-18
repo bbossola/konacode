@@ -29,7 +29,24 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ResponsesCodecTest {
 
     private final ObjectMapper mapper = new ObjectMapper();
-    private final ResponsesCodec codec = new ResponsesCodec(mapper);
+    private final ResponsesCodec codec = new ResponsesCodec(mapper, "session-1");
+
+    private static final String REASONING_ITEM = "{\"id\":\"rs_1\",\"type\":\"reasoning\",\"summary\":[],\"encrypted_content\":\"gAAAAB-one\"}";
+
+    /** A reasoning item, a message and a call, in the order that the provider sends them. */
+    private static final String REPLY_WITH_REASONING = "data: {\"type\":\"response.output_item.done\",\"item\":" + REASONING_ITEM + "}\n"
+            + "data: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"Listing.\"}]}}\n"
+            + "data: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"list_files\",\"arguments\":\"{}\"}}\n"
+            + "data: {\"type\":\"response.completed\",\"response\":{}}\n";
+
+    @Test
+    void keepsEachFinishedReasoningItemAsTheJsonThatTheProviderWrote() {
+        AssistantMessage reply = codec.decodeResponse(REPLY_WITH_REASONING);
+
+        assertEquals(List.of(REASONING_ITEM), reply.reasoning());
+        assertEquals("Listing.", reply.text());
+        assertEquals(List.of(new ToolCall("call_1", "list_files", "{}")), reply.toolCalls());
+    }
 
     private static String fixture(String name) throws IOException {
         try (InputStream in = ResponsesCodecTest.class.getResourceAsStream("/openai/" + name)) {
@@ -139,8 +156,69 @@ class ResponsesCodecTest {
 
         assertTrue(request.get("stream").asBoolean());
         assertFalse(request.get("store").asBoolean());
-        assertFalse(request.has("include"), request.toString());
         assertFalse(request.has("reasoning"), request.toString());
+    }
+
+    @Test
+    void everyRequestHoldsTheCacheKeyOfTheSession() {
+        assertEquals("session-1", codec.encodeRequest("gpt-5.5", List.of(), List.of()).get("prompt_cache_key").asText());
+    }
+
+    @Test
+    void everyRequestAsksForTheEncryptedReasoning() {
+        ObjectNode request = codec.encodeRequest("gpt-5.5", List.of(), List.of());
+
+        assertEquals("[\"reasoning.encrypted_content\"]", request.get("include").toString());
+    }
+
+    @Test
+    void aReasoningItemGoesBackAsTheSameJsonBeforeTheTextAndTheCallsOfItsReply() {
+        AssistantMessage reply = codec.decodeResponse(REPLY_WITH_REASONING);
+        List<Message> history = List.of(new UserMessage("what is here?"), reply, new ToolMessage("call_1", "pom.xml"));
+
+        JsonNode input = codec.encodeRequest("gpt-5.5", history, List.of()).get("input");
+
+        assertEquals(5, input.size(), input.toString());
+        assertEquals("user", input.get(0).get("role").asText());
+        assertEquals(REASONING_ITEM, input.get(1).toString());
+        assertEquals("assistant", input.get(2).get("role").asText());
+        assertEquals("function_call", input.get(3).get("type").asText());
+        assertEquals("function_call_output", input.get(4).get("type").asText());
+    }
+
+    @Test
+    void twoReasoningItemsGoBackInTheOrderOfTheReply() {
+        String second = "{\"id\":\"rs_2\",\"type\":\"reasoning\",\"summary\":[],\"encrypted_content\":\"gAAAAB-two\"}";
+        List<ToolCall> call = List.of(new ToolCall("call_1", "list_files", "{}"));
+        List<Message> history = List.of(new AssistantMessage("", call, List.of(REASONING_ITEM, second)));
+
+        JsonNode input = codec.encodeRequest("gpt-5.5", history, List.of()).get("input");
+
+        assertEquals(3, input.size(), input.toString());
+        assertEquals(REASONING_ITEM, input.get(0).toString());
+        assertEquals(second, input.get(1).toString());
+        assertEquals("function_call", input.get(2).get("type").asText());
+    }
+
+    /** The provider refuses a reasoning item that no message and no call follows. */
+    @Test
+    void aReplyWithReasoningOnlySendsNoItem() {
+        List<Message> history = List.of(new UserMessage("hi"), new AssistantMessage("", List.of(), List.of(REASONING_ITEM)), new UserMessage("again"));
+
+        JsonNode input = codec.encodeRequest("gpt-5.5", history, List.of()).get("input");
+
+        assertEquals(2, input.size(), input.toString());
+        assertEquals("user", input.get(0).get("role").asText());
+        assertEquals("user", input.get(1).get("role").asText());
+    }
+
+    @Test
+    void aReasoningItemThatIsNotAJsonObjectIsAnLlmException() {
+        for (String item : List.of("not json", "[]", "")) {
+            List<Message> history = List.of(new AssistantMessage("Listing.", List.of(), List.of(item)));
+
+            assertThrows(LlmException.class, () -> codec.encodeRequest("gpt-5.5", history, List.of()), item);
+        }
     }
 
     /** The fixture is a reply the Codex backend sent on 2026-09-21, with the safety identifier redacted. */

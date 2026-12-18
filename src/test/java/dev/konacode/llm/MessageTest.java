@@ -42,4 +42,20 @@ class MessageTest {
         assertThrows(UnsupportedOperationException.class,
                 () -> message.toolCalls().add(new ToolCall("call_2", "x", "{}")));
     }
+
+    @Test
+    void assistantMessageWithNoReasoningHasAnEmptyList() {
+        assertEquals(List.of(), new AssistantMessage("hi", List.of()).reasoning());
+        assertEquals(List.of(), new AssistantMessage("hi", List.of(), null).reasoning());
+    }
+
+    @Test
+    void assistantMessageDefensivelyCopiesItsReasoning() {
+        List<String> mutable = new ArrayList<>(List.of("{\"type\":\"reasoning\"}"));
+
+        AssistantMessage message = new AssistantMessage("", List.of(), mutable);
+        mutable.clear();
+
+        assertEquals(List.of("{\"type\":\"reasoning\"}"), message.reasoning());
+    }
 }

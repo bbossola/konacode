@@ -221,7 +221,7 @@ class MainTest {
         when(http.send(any(HttpRequest.class), ArgumentMatchers.<HttpResponse.BodyHandler<String>>any())).thenReturn(response);
         ClientConfig config = new ClientConfig(new CodexToken("tok", "acct_1"), "gpt-5.5", "gpt-5.5", "https://example.test/codex", Duration.ofSeconds(1));
 
-        AssistantMessage reply = Main.clients(new OpenAi.Provider(config, new ResponsesCodec(new ObjectMapper())), http, Trace.NONE).loop().chat(List.of(), List.of());
+        AssistantMessage reply = Main.clients(new OpenAi.Provider(config, new ResponsesCodec(new ObjectMapper(), "session-1")), http, Trace.NONE).loop().chat(List.of(), List.of());
 
         assertEquals("hi", reply.text());
         ArgumentCaptor<HttpRequest> sent = ArgumentCaptor.forClass(HttpRequest.class);

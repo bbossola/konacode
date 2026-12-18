@@ -18,6 +18,7 @@ import dev.konacode.llm.http.Usage;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -27,15 +28,19 @@ import java.util.Optional;
  * nothing proves that the endpoint accepts one. The client reads the whole stream after it closes,
  * so this codec parses the events of one finished stream and holds no state.
  *
- * <p>It sends {@code store: false} and asks for no reasoning item. The model reasons again on each
- * iteration, as it does on Chat Completions. The reasoning passthrough is the next change.
+ * <p>It sends {@code store: false}, so the provider keeps nothing. It asks for the encrypted content
+ * of each reasoning item, keeps each item on the {@link AssistantMessage}, and sends it back in the
+ * next request. The model then continues its reasoning, and does not start again from zero.
  */
 public final class ResponsesCodec implements Codec {
 
     private final ObjectMapper mapper;
+    private final String cacheKey;
 
-    public ResponsesCodec(ObjectMapper mapper) {
+    /** {@code cacheKey} goes into every request, so the provider sends each request of a session to one cache. */
+    public ResponsesCodec(ObjectMapper mapper, String cacheKey) {
         this.mapper = mapper;
+        this.cacheKey = Objects.requireNonNull(cacheKey);
     }
 
     @Override
@@ -52,6 +57,7 @@ public final class ResponsesCodec implements Codec {
     public ObjectNode encodeRequest(String model, List<Message> history, List<ToolSpec> tools) {
         ObjectNode request = mapper.createObjectNode();
         request.put("model", model);
+        request.put("prompt_cache_key", cacheKey);
 
         List<String> instructions = new ArrayList<>();
         ArrayNode input = mapper.createArrayNode();
@@ -60,6 +66,12 @@ public final class ResponsesCodec implements Codec {
                 case SystemMessage system -> instructions.add(system.text());
                 case UserMessage user -> input.add(message("user", "input_text", user.text()));
                 case AssistantMessage assistant -> {
+                    // The provider refuses a reasoning item that no message and no call follows.
+                    if (!assistant.text().isEmpty() || assistant.hasToolCalls()) {
+                        for (String item : assistant.reasoning()) {
+                            input.add(reasoningItem(item));
+                        }
+                    }
                     if (!assistant.text().isEmpty()) {
                         input.add(message("assistant", "output_text", assistant.text()));
                     }
@@ -96,6 +108,7 @@ public final class ResponsesCodec implements Codec {
             request.put("tool_choice", "auto");
         }
 
+        request.putArray("include").add("reasoning.encrypted_content");
         request.put("store", false);
         request.put("stream", true);
         return request;
@@ -111,14 +124,29 @@ public final class ResponsesCodec implements Codec {
         return item;
     }
 
+    /** The item goes back as the provider wrote it. konacode never reads inside it. */
+    private JsonNode reasoningItem(String raw) {
+        JsonNode item;
+        try {
+            item = mapper.readTree(raw);
+        } catch (JsonProcessingException e) {
+            throw new LlmException("A reasoning item in the conversation is not JSON.", e);
+        }
+        if (item == null || !item.isObject()) {
+            throw new LlmException("A reasoning item in the conversation is not a JSON object.");
+        }
+        return item;
+    }
+
     @Override
     public AssistantMessage decodeResponse(String body) {
         StringBuilder text = new StringBuilder();
         List<ToolCall> toolCalls = new ArrayList<>();
+        List<String> reasoning = new ArrayList<>();
         boolean completed = false;
         for (JsonNode event : events(body)) {
             switch (event.path("type").asText("")) {
-                case "response.output_item.done" -> readItem(event.path("item"), text, toolCalls);
+                case "response.output_item.done" -> readItem(event.path("item"), text, toolCalls, reasoning);
                 case "response.failed" -> throw new LlmException("The provider failed the response: "
                         + event.path("response").path("error").path("message").asText("no message"));
                 case "response.incomplete" -> throw new LlmException("The provider left the response incomplete: "
@@ -130,11 +158,14 @@ public final class ResponsesCodec implements Codec {
         if (!completed) {
             throw new LlmException("The stream closed before response.completed.");
         }
-        return new AssistantMessage(text.toString(), toolCalls);
+        return new AssistantMessage(text.toString(), toolCalls, reasoning);
     }
 
-    /** A finished message adds its text, a finished call adds a tool call, and every other item is ignored. */
-    private static void readItem(JsonNode item, StringBuilder text, List<ToolCall> toolCalls) {
+    /**
+     * A finished message adds its text, a finished call adds a tool call, a finished reasoning item
+     * stays whole, and every other item is ignored.
+     */
+    private static void readItem(JsonNode item, StringBuilder text, List<ToolCall> toolCalls, List<String> reasoning) {
         switch (item.path("type").asText("")) {
             case "message" -> {
                 for (JsonNode part : item.path("content")) {
@@ -150,6 +181,7 @@ public final class ResponsesCodec implements Codec {
                 }
                 toolCalls.add(new ToolCall(id, item.path("name").asText(""), item.path("arguments").asText("")));
             }
+            case "reasoning" -> reasoning.add(item.toString());
             default -> { }
         }
     }

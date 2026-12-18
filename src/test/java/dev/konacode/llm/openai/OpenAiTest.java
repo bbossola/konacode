@@ -1,6 +1,7 @@
 package dev.konacode.llm.openai;
 
 import dev.konacode.llm.http.ClientConfig;
+import dev.konacode.llm.http.Codec;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -10,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -25,7 +27,7 @@ class OpenAiTest {
     private static final Instant NOW = Instant.parse("2026-09-21T12:00:00Z");
 
     private OpenAi.Provider provider(Map<String, String> environment) {
-        return OpenAi.fromEnvironment(environment, home, NOW);
+        return OpenAi.fromEnvironment(environment, home, "session-1", NOW);
     }
 
     private ClientConfig config(Map<String, String> environment) {
@@ -133,6 +135,15 @@ class OpenAiTest {
         codexLogin();
 
         assertInstanceOf(ResponsesCodec.class, provider(Map.of("KONACODE_AUTH", "codex")).codec());
+    }
+
+    @Test
+    void theResponsesCodecSendsTheCacheKeyThatItReceived() throws IOException {
+        codexLogin();
+
+        Codec codec = provider(Map.of("KONACODE_AUTH", "codex")).codec();
+
+        assertEquals("session-1", codec.encodeRequest("gpt-5.5", List.of(), List.of()).get("prompt_cache_key").asText());
     }
 
     @Test
