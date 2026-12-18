@@ -31,8 +31,10 @@ import dev.konacode.trace.Level;
 import dev.konacode.trace.NamedTrace;
 import dev.konacode.trace.Trace;
 
+import java.io.File;
 import java.io.IOException;
 import java.net.http.HttpClient;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -46,6 +48,12 @@ public final class Main {
     static final int DEFAULT_MAX_TRACE_FILES = 100;
     static final int DEFAULT_MAX_OUTPUT_FOLDERS = 100;
     static final Duration DEFAULT_COMMAND_TIMEOUT = Duration.ofSeconds(600);
+
+    /** The same as FreeHand {@code max_turns}. A pipe has no {@code esc}, so a model that does not stop must end at a limit. */
+    static final int DEFAULT_MAX_ITERATIONS_FREEHAND = 1000;
+
+    /** What konacode decides for the model. FreeHand mode leaves the decisions to the model. */
+    enum Mode { DEFAULT, FREEHAND }
 
     private Main() {
     }
@@ -193,6 +201,42 @@ public final class Main {
                     + ") must be at least konacode.maxIterations (" + ordinary + ").");
         }
         return new TurnBudget(ordinary, whenPlanning);
+    }
+
+    /** A wrong value fails loudly, as every property does. */
+    static Mode mode() {
+        String configured = System.getProperty("konacode.mode", "default");
+        return switch (configured.trim()) {
+            case "default" -> Mode.DEFAULT;
+            case "freehand" -> Mode.FREEHAND;
+            default -> throw new IllegalArgumentException("konacode.mode must be default or freehand, but was: " + configured);
+        };
+    }
+
+    static int maxIterations(Mode mode) {
+        return mode == Mode.FREEHAND && System.getProperty("konacode.maxIterations") == null ? DEFAULT_MAX_ITERATIONS_FREEHAND : maxIterations();
+    }
+
+    /** FreeHand mode has no plan tool, so every turn has one limit, and a limit for a plan is a value that does nothing. */
+    static TurnBudget budget(Mode mode) {
+        if (mode == Mode.DEFAULT) {
+            return budget();
+        }
+        if (System.getProperty("konacode.maxIterations.whenPlanning") != null) {
+            throw new IllegalArgumentException("konacode.maxIterations.whenPlanning has no meaning in FreeHand mode, because there is no plan tool. Remove it.");
+        }
+        int max = maxIterations(mode);
+        return new TurnBudget(max, max);
+    }
+
+    /** FreeHand mode runs {@code bash -c}, so a machine with no bash fails at start and not at the first command. */
+    static void requireBash(String path) {
+        for (String folder : path == null ? new String[0] : path.split(File.pathSeparator)) {
+            if (!folder.isEmpty() && Files.isExecutable(Path.of(folder, "bash"))) {
+                return;
+            }
+        }
+        throw new IllegalArgumentException("konacode.mode=freehand runs bash -c, but konacode found no bash on the PATH.");
     }
 
     /** How many trace files konacode keeps. A wrong value is an error, as every property is. */

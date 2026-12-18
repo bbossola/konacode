@@ -33,6 +33,7 @@ import org.mockito.ArgumentMatchers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.io.File;
 import java.io.IOException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -104,6 +105,7 @@ class MainTest {
     @AfterEach
     void clearTheProperty() {
         System.clearProperty("konacode.ui");
+        System.clearProperty("konacode.mode");
     }
 
     @Test
@@ -333,7 +335,7 @@ class MainTest {
 
     @Test
     void rejectsAMalformedMaxIterationsPropertyRatherThanSilentlyDefaulting() {
-        withProperty("konacode.maxIterations", "eihgt", () -> assertThrows(IllegalArgumentException.class, Main::maxIterations));
+        withProperty("konacode.maxIterations", "eihgt", () -> assertThrows(IllegalArgumentException.class, () -> Main.maxIterations()));
     }
 
     @Test
@@ -440,7 +442,7 @@ class MainTest {
         withProperty("konacode.maxIterations", "30",
                 () -> withProperty("konacode.maxIterations.whenPlanning", null, () -> {
                     assertEquals(30, Main.maxIterationsWhenPlanning(), "a default must not refuse a value the user set");
-                    assertDoesNotThrow(Main::budget);
+                    assertDoesNotThrow(() -> Main.budget());
                 }));
     }
 
@@ -448,7 +450,7 @@ class MainTest {
     void aMaximumWhenPlanningBelowTheOrdinaryOneNamesBothProperties() {
         withProperty("konacode.maxIterations", "30",
                 () -> withProperty("konacode.maxIterations.whenPlanning", "10", () -> {
-                    IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class, Main::budget);
+                    IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class, () -> Main.budget());
                     assertTrue(thrown.getMessage().contains("konacode.maxIterations.whenPlanning (10)"), thrown.getMessage());
                     assertTrue(thrown.getMessage().contains("konacode.maxIterations (30)"), thrown.getMessage());
                 }));
@@ -529,5 +531,57 @@ class MainTest {
                 System.setProperty(name, previous);
             }
         }
+    }
+
+    @Test
+    void theModeIsDefaultWhenNothingIsSet() {
+        withProperty("konacode.mode", null, () -> assertEquals(Main.Mode.DEFAULT, Main.mode()));
+    }
+
+    @Test
+    void freehandSelectsTheFreehandMode() {
+        withProperty("konacode.mode", "freehand", () -> assertEquals(Main.Mode.FREEHAND, Main.mode()));
+    }
+
+    @Test
+    void aWrongModeFailsLoudly() {
+        withProperty("konacode.mode", "freehnad", () -> {
+            IllegalArgumentException e = assertThrows(IllegalArgumentException.class, Main::mode);
+            assertEquals("konacode.mode must be default or freehand, but was: freehnad", e.getMessage());
+        });
+    }
+
+    @Test
+    void theFreehandLimitDefaultsToOneThousand() {
+        withProperty("konacode.maxIterations", null, () -> assertEquals(1000, Main.maxIterations(Main.Mode.FREEHAND)));
+    }
+
+    @Test
+    void theFreehandBudgetUsesAConfiguredLimitForEveryTurn() {
+        withProperty("konacode.maxIterations", "3", () -> withProperty("konacode.maxIterations.whenPlanning", null,
+                () -> assertEquals(3, requests(Main.budget(Main.Mode.FREEHAND), readCall("1", root.resolve("missing.txt").toString())))));
+    }
+
+    @Test
+    void aMaximumWhenPlanningInFreehandModeFailsLoudly() {
+        withProperty("konacode.maxIterations.whenPlanning", "40", () -> {
+            IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> Main.budget(Main.Mode.FREEHAND));
+            assertEquals("konacode.maxIterations.whenPlanning has no meaning in FreeHand mode, because there is no plan tool. Remove it.", e.getMessage());
+        });
+    }
+
+    @Test
+    void bashOnThePathPassesTheCheck() throws IOException {
+        Path bin = Files.createDirectories(elsewhere.resolve("bin"));
+        Path bash = Files.writeString(bin.resolve("bash"), "#!/bin/sh\n");
+        bash.toFile().setExecutable(true);
+
+        assertDoesNotThrow(() -> Main.requireBash(root + File.pathSeparator + bin));
+    }
+
+    @Test
+    void noBashOnThePathFailsLoudly() {
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> Main.requireBash(root.toString()));
+        assertEquals("konacode.mode=freehand runs bash -c, but konacode found no bash on the PATH.", e.getMessage());
     }
 }
