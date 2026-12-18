@@ -14,6 +14,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -25,6 +28,9 @@ class RunCommandTest {
 
     @TempDir
     Path root;
+
+    @TempDir
+    Path outputs;
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
@@ -48,7 +54,7 @@ class RunCommandTest {
     }
 
     private RunCommand tool(StopCheck stop, Duration timeout) {
-        return new RunCommand(new Workspace(root), stop, timeout, RunCommand.SH, RunCommand.DESCRIPTION);
+        return new RunCommand(new Workspace(root), stop, timeout, RunCommand.SH, RunCommand.DESCRIPTION, outputs);
     }
 
     @Test
@@ -341,7 +347,7 @@ class RunCommandTest {
 
     @Test
     void theDescriptionWithoutFileToolsNamesTheShellAndTheTimeoutAndNoOtherTool() {
-        String text = new RunCommand(new Workspace(root), StopCheck.NEVER, Duration.ofSeconds(600), RunCommand.BASH, RunCommand.DESCRIPTION_WITHOUT_FILE_TOOLS).description();
+        String text = new RunCommand(new Workspace(root), StopCheck.NEVER, Duration.ofSeconds(600), RunCommand.BASH, RunCommand.DESCRIPTION_WITHOUT_FILE_TOOLS, outputs).description();
 
         assertTrue(text.contains("The command runs with `bash -c`."), text);
         assertTrue(text.contains("The default and the maximum are both 600 seconds."), text);
@@ -353,7 +359,7 @@ class RunCommandTest {
 
     @Test
     void theToolRunsTheShellThatItReceived() {
-        RunCommand bash = new RunCommand(new Workspace(root), StopCheck.NEVER, Duration.ofSeconds(10), RunCommand.BASH, RunCommand.DESCRIPTION);
+        RunCommand bash = new RunCommand(new Workspace(root), StopCheck.NEVER, Duration.ofSeconds(10), RunCommand.BASH, RunCommand.DESCRIPTION, outputs);
 
         String text = assertInstanceOf(ToolResult.Ok.class, bash.execute(command("[[ -n $BASH_VERSION ]] && echo bash"))).text();
 
@@ -402,5 +408,44 @@ class RunCommandTest {
     @Test
     void aNullTimeoutUsesTheDefault() {
         assertInstanceOf(ToolResult.Ok.class, tool().execute(withTimeout("echo hi", NullNode.getInstance())));
+    }
+
+    private List<Path> filesIn(Path folder) throws IOException {
+        if (!Files.exists(folder)) {
+            return List.of();
+        }
+        try (Stream<Path> files = Files.walk(folder)) {
+            return files.filter(Files::isRegularFile).toList();
+        }
+    }
+
+    @Test
+    void longOutputKeepsAFileWithAllOfItAndTheMarkNamesTheFile() throws IOException {
+        String text = run("seq 1 100000");
+
+        Matcher mark = Pattern.compile("from the middle. The whole output is in (\\S+)>").matcher(text);
+        assertTrue(mark.find(), text.substring(0, 300));
+        Path file = Path.of(mark.group(1));
+        assertTrue(file.startsWith(outputs), file.toString());
+        List<String> lines = Files.readAllLines(file);
+        assertEquals(100_000, lines.size());
+        assertEquals("50000", lines.get(49_999));
+    }
+
+    @Test
+    void shortOutputKeepsNoFile() throws IOException {
+        run("echo hi");
+
+        assertEquals(List.of(), filesIn(outputs));
+    }
+
+    @Test
+    void aStreamPastTheLimitStopsTheFileAndTheMarkSaysSo() throws IOException {
+        ToolResult result = tool(StopCheck.NEVER, Duration.ofSeconds(25)).execute(command("head -c 21000000 /dev/zero | tr '\\0' 'a'"));
+
+        String text = assertInstanceOf(ToolResult.Ok.class, result).text();
+        Matcher mark = Pattern.compile("The first 20000000 bytes of the output are in (\\S+)>").matcher(text);
+        assertTrue(mark.find(), text.substring(0, 300));
+        assertEquals(20_000_000, Files.size(Path.of(mark.group(1))));
     }
 }

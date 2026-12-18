@@ -66,6 +66,9 @@ class MainTest {
     @TempDir
     Path elsewhere;
 
+    @TempDir
+    Path outputs;
+
     /** Returns scripted replies in order, and records the history each call received. */
     private static final class ScriptedClient implements LlmClient {
         private final Deque<AssistantMessage> script = new ArrayDeque<>();
@@ -154,7 +157,7 @@ class MainTest {
         ui.canAsk = canAsk;
 
         Main.build(new ScriptedClient(), new ScriptedClient(), skills, ui, Level.OFF,
-                new Cancellation(), new TurnBudget(8, 24), Trace.NONE, workspace, Duration.ofSeconds(600)).run();
+                new Cancellation(), new TurnBudget(8, 24), Trace.NONE, workspace, Duration.ofSeconds(600), outputs).run();
 
         return ui.answers.get(ui.answers.size() - 1);
     }
@@ -175,7 +178,7 @@ class MainTest {
         RecordingUi ui = new RecordingUi("hello", "/compact");
 
         Main.build(client, new ScriptedClient(), skills, ui, Level.OFF, new Cancellation(), new TurnBudget(8, 24), Trace.NONE,
-                workspace, Duration.ofSeconds(600)).run();
+                workspace, Duration.ofSeconds(600), outputs).run();
 
         assertEquals(2, client.histories.size(), "the turn and the compaction each make one request");
         Message last = client.histories.get(1).get(client.histories.get(1).size() - 1);
@@ -248,7 +251,7 @@ class MainTest {
         RecordingUi ui = new RecordingUi("/tools");
 
         Main.build(new ScriptedClient(), new ScriptedClient(), skills, ui, Level.OFF, new Cancellation(), new TurnBudget(8, 24), Trace.NONE,
-                workspace, Duration.ofSeconds(600)).run();
+                workspace, Duration.ofSeconds(600), outputs).run();
 
         assertTrue(ui.answers.get(0).contains("run_command"), ui.answers.get(0));
     }
@@ -261,7 +264,7 @@ class MainTest {
         RecordingTrace trace = new RecordingTrace();
 
         Main.build(client, new ScriptedClient(), skills, new RecordingUi("hello"), Level.OFF, new Cancellation(), new TurnBudget(8, 24), trace,
-                workspace, Duration.ofSeconds(600)).run();
+                workspace, Duration.ofSeconds(600), outputs).run();
 
         assertFalse(trace.events().isEmpty());
         assertTrue(trace.events().stream().allMatch(event ->
@@ -283,7 +286,7 @@ class MainTest {
                 "read it");
 
         Main.build(client, new ScriptedClient(), skills, ui, Level.OFF, new Cancellation(), new TurnBudget(8, 24), Trace.NONE,
-                workspace, Duration.ofSeconds(600)).run();
+                workspace, Duration.ofSeconds(600), outputs).run();
 
         assertEquals(4, client.histories.size(), "each turn calls chat twice");
         assertTrue(lastToolMessage(client.histories.get(1)).content().contains("OUTSIDE-CONTENT"),
@@ -309,7 +312,7 @@ class MainTest {
         ui.nextAsk = Answer.ALWAYS;
 
         Main.build(client, new ScriptedClient(), skills, ui, Level.OFF, new Cancellation(), new TurnBudget(8, 24), Trace.NONE,
-                workspace, Duration.ofSeconds(600)).run();
+                workspace, Duration.ofSeconds(600), outputs).run();
 
         assertEquals(1, ui.askCount, "the memory in Approvals must survive the policy change");
         assertTrue(lastToolMessage(client.histories.get(3)).content().contains("OUTSIDE-CONTENT"),
@@ -406,7 +409,7 @@ class MainTest {
         ScriptedClient client = new ScriptedClient().reply(new AssistantMessage("hi", List.of()));
 
         Main.build(client, new ScriptedClient(), skills, new RecordingUi("hello"), Level.OFF,
-                new Cancellation(), new TurnBudget(8, 24), Trace.NONE, workspace, Duration.ofSeconds(600)).run();
+                new Cancellation(), new TurnBudget(8, 24), Trace.NONE, workspace, Duration.ofSeconds(600), outputs).run();
 
         assertEquals(new Message.SystemMessage(Main.systemPrompt(workspace.root())), client.histories.get(0).get(0));
     }
@@ -471,7 +474,7 @@ class MainTest {
         RecordingUi ui = new RecordingUi("do the work");
 
         Main.build(client, new ScriptedClient(), skills, ui, Level.OFF, new Cancellation(),
-                new TurnBudget(2, 4), Trace.NONE, workspace, Duration.ofSeconds(600)).run();
+                new TurnBudget(2, 4), Trace.NONE, workspace, Duration.ofSeconds(600), outputs).run();
 
         assertEquals(4, client.histories.size(), "the maximum the plan tool raises must be the maximum the loop reads");
     }
@@ -491,7 +494,7 @@ class MainTest {
         }
 
         Main.build(client, new ScriptedClient(), skills, new RecordingUi("do the work"), Level.OFF,
-                new Cancellation(), budget, Trace.NONE, workspace, Duration.ofSeconds(600)).run();
+                new Cancellation(), budget, Trace.NONE, workspace, Duration.ofSeconds(600), outputs).run();
 
         return client.histories.size();
     }
@@ -504,7 +507,7 @@ class MainTest {
 
         Main.build(new ScriptedClient(), new ScriptedClient(), skills, ui, Level.OFF,
                 new Cancellation(), new TurnBudget(8, 24), Trace.NONE, workspace,
-                Duration.ofSeconds(600)).run();
+                Duration.ofSeconds(600), outputs).run();
 
         assertTrue(String.join("\n", ui.answers).contains("plan"), ui.answers.toString());
     }

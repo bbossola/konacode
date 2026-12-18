@@ -5,10 +5,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Runs one shell line with the shell that it received, and gives back what it printed.
@@ -81,13 +83,16 @@ public final class RunCommand implements Tool {
     private final Duration timeout;
     private final String shell;
     private final String description;
+    private final Path outputs;
+    private final AtomicInteger commands = new AtomicInteger();
 
-    public RunCommand(Workspace workspace, StopCheck stop, Duration timeout, String shell, String description) {
+    public RunCommand(Workspace workspace, StopCheck stop, Duration timeout, String shell, String description, Path outputs) {
         this.workspace = Objects.requireNonNull(workspace, "workspace");
         this.stop = Objects.requireNonNull(stop, "stop");
         this.timeout = Objects.requireNonNull(timeout, "timeout");
         this.shell = Objects.requireNonNull(shell, "shell");
         this.description = Objects.requireNonNull(description, "description");
+        this.outputs = Objects.requireNonNull(outputs, "outputs");
     }
 
     @Override
@@ -148,29 +153,30 @@ public final class RunCommand implements Tool {
         }
         closeInput(process);
         CappedOutput output = new CappedOutput(HEAD_BYTES, TAIL_BYTES);
-        Thread drain = drain(process, output);
-        return waitFor(process, drain, output, line, limit.get());
+        FullOutput full = new FullOutput(outputs.resolve(commands.incrementAndGet() + ".log"), FullOutput.MAX_BYTES);
+        Thread drain = drain(process, output, full);
+        return waitFor(process, drain, output, full, line, limit.get());
     }
 
-    private ToolResult waitFor(Process process, Thread drain, CappedOutput output, String line, Duration limit) {
+    private ToolResult waitFor(Process process, Thread drain, CappedOutput output, FullOutput full, String line, Duration limit) {
         long deadline = System.nanoTime() + limit.toNanos();
         try {
             // The stop is asked first. When both are true in one 50 ms window, a user who pressed
             // ESC must read that they stopped it, and not that konacode ran out of time.
             while (!process.waitFor(POLL_MILLIS, TimeUnit.MILLISECONDS)) {
                 if (stop.stopped()) {
-                    return kill(process, drain, output, stopMessage(line));
+                    return kill(process, drain, output, full, stopMessage(line));
                 }
                 // The subtraction stays correct when nanoTime passes the end of its range.
                 if (System.nanoTime() - deadline >= 0) {
-                    return kill(process, drain, output, "This command did not finish in "
+                    return kill(process, drain, output, full, "This command did not finish in "
                             + seconds(limit.toSeconds()) + " and was stopped: " + line);
                 }
             }
         } catch (InterruptedException e) {
             // Cancellation sets its flag before it interrupts, so this tells a user who pressed
             // ESC from a thread that was interrupted for another reason.
-            ToolResult stopped = kill(process, drain, output, stop.stopped()
+            ToolResult stopped = kill(process, drain, output, full, stop.stopped()
                     ? stopMessage(line)
                     : "Interrupted while this command ran: " + line);
             Thread.currentThread().interrupt();
@@ -189,7 +195,7 @@ public final class RunCommand implements Tool {
         // konacode keeps the pipe and the description tells the model.
         boolean whole = join(drain);
         synchronized (output) {
-            return ToolResult.ok(output.text() + endOf(process, whole));
+            return ToolResult.ok(printed(output, full) + endOf(process, whole));
         }
     }
 
@@ -233,7 +239,7 @@ public final class RunCommand implements Tool {
      * Reads the output on its own thread. A pipe that fills stops the process, so somebody must
      * read it while the process runs.
      */
-    private static Thread drain(Process process, CappedOutput output) {
+    private static Thread drain(Process process, CappedOutput output, FullOutput full) {
         Thread thread = new Thread(() -> {
             byte[] buffer = new byte[8192];
             try (InputStream in = process.getInputStream()) {
@@ -241,6 +247,7 @@ public final class RunCommand implements Tool {
                 while ((read = in.read(buffer)) != -1) {
                     synchronized (output) {
                         output.write(buffer, read);
+                        full.write(buffer, read);
                     }
                 }
             } catch (IOException ignored) {
@@ -273,17 +280,26 @@ public final class RunCommand implements Tool {
      * <p>The reply holds what the command printed. Without it a long build that passes the
      * deadline tells the model nothing, and the model runs the same command again.
      */
-    private static ToolResult kill(Process process, Thread drain, CappedOutput output,
+    private static ToolResult kill(Process process, Thread drain, CappedOutput output, FullOutput full,
                                    String message) {
         process.descendants().forEach(ProcessHandle::destroyForcibly);
         process.destroyForcibly();
         join(drain);
         synchronized (output) {
-            String printed = output.text();
+            String printed = printed(output, full);
             return ToolResult.err(printed.isEmpty()
                     ? message
                     : message + "\n<output before konacode stopped the command>\n" + printed);
         }
+    }
+
+    /** The file stays only when the cap removed bytes, and then the mark names it. The caller holds the lock on {@code output}. */
+    private static String printed(CappedOutput output, FullOutput full) {
+        if (!output.removedAny()) {
+            full.discard();
+            return output.text();
+        }
+        return output.text(full.keep());
     }
 
     /** The command line, or null when the argument is absent, not text, or blank. */
