@@ -70,7 +70,7 @@ public final class Meter implements Trace, ContextNotes {
             return;
         }
         Prices.Price p = price.get();
-        dollars += ((double) (used.prompt() - used.cached()) * p.input() + (double) used.cached() * p.cached() + (double) used.completion() * p.output()) / 1_000_000;
+        dollars += ((double) Math.max(0, used.prompt() - used.cached()) * p.input() + (double) used.cached() * p.cached() + (double) used.completion() * p.output()) / 1_000_000;
         pricedReplies++;
     }
 

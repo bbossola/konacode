@@ -27,7 +27,8 @@ class PricesTest {
 
     @Test
     void readsThePriceOfEachModel() throws IOException {
-        Path file = Files.writeString(folder.resolve("prices.json"), "{\"gpt-5-mini\":{\"input\":0.25,\"cached\":0.025,\"output\":2.0},\"m\":{\"input\":1,\"cached\":0,\"output\":3}}");
+        String json = "{\"gpt-5-mini\":{\"input\":0.25,\"cached\":0.025,\"output\":2.0},\"m\":{\"input\":1,\"cached\":0,\"output\":3}}";
+        Path file = Files.writeString(folder.resolve("prices.json"), json);
 
         Prices prices = Prices.read(file);
 
@@ -49,8 +50,9 @@ class PricesTest {
     }
 
     @Test
-    void aPriceWithAMissingOrNegativeOrTextValueIsRefused() throws IOException {
-        for (String price : List.of("{\"input\":1,\"cached\":0}", "{\"input\":-1,\"cached\":0,\"output\":3}", "{\"input\":\"1\",\"cached\":0,\"output\":3}", "7")) {
+    void aPriceWithAMissingNegativeInfiniteOrTextValueIsRefused() throws IOException {
+        for (String price : List.of("{\"input\":1,\"cached\":0}", "{\"input\":-1,\"cached\":0,\"output\":3}", "{\"input\":\"1\",\"cached\":0,\"output\":3}", "7",
+                "{\"input\":1e400,\"cached\":0,\"output\":3}")) {
             Path file = Files.writeString(folder.resolve("prices.json"), "{\"model-x\":" + price + "}");
 
             IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class, () -> Prices.read(file), price);

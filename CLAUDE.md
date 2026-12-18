@@ -12,7 +12,7 @@ extending any of them is a new class rather than a rewrite.
 
 ```bash
 sdk use java 21.0.2-open        # the default java on this machine is 11; konacode needs 21
-mvn test                        # 786 tests, all offline, no network
+mvn test                        # 787 tests, all offline, no network
 mvn package                     # produces an executable jar
 OPENAI_API_KEY=sk-... java -jar target/konacode.jar
 ```
@@ -174,7 +174,7 @@ and write a verdict of its own. A payload with nothing after it can forge nothin
 |---|---|---|
 | `Agent` | final class | `String respond(String userText)`. The loop. Depends only on interfaces. It takes a `ContextNotes`, and adds its lines to the end of the last `ToolMessage` of each iteration. A note that fails adds nothing, because a report must never end a turn. |
 | `ContextNotes` | interface | `List<String> after(int turn, int iteration)`. Lines for the model to read at the end of the last tool result of an iteration. `NONE` gives no line, and every agent of the default mode uses it. |
-| `Meter` | final class, implements `Trace` and `ContextNotes` | The meter line: the request and the turn, the context size of `kona`, the tokens in, cached and out of both agents, the cost, and the time in this turn. It is a sink of the trace, so it reads every event before a level cuts it. It shows no cost when a reply used a model with no price. |
+| `Meter` | final class, implements `Trace` and `ContextNotes` | The meter line: the request and the turn, the context size of `kona`, the tokens in, cached and out of both agents, the cost, and the time in this turn. It is a sink of the trace, so it reads every event before a level cuts it. It shows no cost for the rest of the session once a reply used a model with no price. "request" is the iteration of the turn, and a retry does not count. |
 | `Prices` | record | The price of each model, in dollars for one million tokens, read from `~/.konacode/prices.json`. A missing file gives `NONE`. A file that konacode cannot use is one line and exit 1. konacode holds no price in its code. |
 | `Conversation` | final class | `add(Message)`, `messages()`, `restart(List<Message>)`. The history of one session, and the only state the loop keeps. It is a class and not an interface, because `messages()` and `restart` together cover every change to the history. A caller reads all of it, transforms it, and writes all of it back. `/clear` and `/compact` both work that way. |
 | `Cancellation` | final class | The user's request to stop one turn. `request` and `stopped` are public; `arm` and `disarm` are not, because only the loop may decide where an interrupt is safe. One lock keeps an interrupt from arriving after the clear. `Repl` clears it before each command and each turn, and not `Agent`, because the stale key was pressed at the prompt and a judgement inside a turn must not erase a stop the user asked for. Implements `StopCheck`. |

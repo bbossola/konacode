@@ -41,7 +41,7 @@ public record Prices(Map<String, Price> byModel) {
         try {
             root = new ObjectMapper().readTree(file.toFile());
         } catch (JsonProcessingException e) {
-            throw new IllegalArgumentException(file + " is not JSON: " + e.getOriginalMessage().replace('\n', ' '));
+            throw new IllegalArgumentException(file + " is not JSON: " + String.valueOf(e.getOriginalMessage()).replace('\n', ' '));
         } catch (IOException e) {
             throw new IllegalArgumentException(file + " cannot be read: " + e.getMessage());
         }
@@ -59,8 +59,8 @@ public record Prices(Map<String, Price> byModel) {
 
     private static double dollars(Path file, String model, JsonNode price, String field) {
         JsonNode value = price.path(field);
-        if (!value.isNumber() || value.asDouble() < 0) {
-            throw new IllegalArgumentException(file + ": the price of " + model + " needs a number of 0 or more in \"" + field + "\".");
+        if (!value.isNumber() || !Double.isFinite(value.asDouble()) || value.asDouble() < 0) {
+            throw new IllegalArgumentException(file + ": the price of " + model + " needs a finite number of 0 or more in \"" + field + "\".");
         }
         return value.asDouble();
     }

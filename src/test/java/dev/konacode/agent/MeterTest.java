@@ -84,6 +84,16 @@ class MeterTest {
     }
 
     @Test
+    void aCachedCountAboveThePromptCountCostsNoInputAtTheFullPrice() {
+        Meter meter = new Meter(PRICES, clock);
+
+        meter.emit(kona(request("m")));
+        meter.emit(kona(new TokensUsed(1000, 0, 1000, 2000)));
+
+        assertEquals(List.of("<meter: request 1 of turn 1 | context 1,000 tokens | in 1,000 (cached 2,000) out 0 | $0.02 | 0.0 min in this turn>"), meter.after(1, 1));
+    }
+
+    @Test
     void ignoresAnEventWithNoAgent() {
         Meter meter = new Meter(Prices.NONE, clock);
 
