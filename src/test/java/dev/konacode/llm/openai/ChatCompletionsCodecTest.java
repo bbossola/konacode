@@ -147,9 +147,19 @@ class ChatCompletionsCodecTest {
     void readsTheTokenCounts() {
         String body = """
                 {"choices":[{"message":{"content":"hi"}}],
+                 "usage":{"prompt_tokens":11,"completion_tokens":22,"total_tokens":33,
+                          "prompt_tokens_details":{"cached_tokens":8}}}""";
+
+        assertEquals(Optional.of(new Usage(11, 22, 33, 8)), codec.decodeUsage(body));
+    }
+
+    @Test
+    void theCachedCountIsZeroWhenTheReplyGivesNone() {
+        String body = """
+                {"choices":[{"message":{"content":"hi"}}],
                  "usage":{"prompt_tokens":11,"completion_tokens":22,"total_tokens":33}}""";
 
-        assertEquals(Optional.of(new Usage(11, 22, 33)), codec.decodeUsage(body));
+        assertEquals(Optional.of(new Usage(11, 22, 33, 0)), codec.decodeUsage(body));
     }
 
     @Test

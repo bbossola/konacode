@@ -228,7 +228,7 @@ class ResponsesCodecTest {
 
     @Test
     void readsTheUsageFromTheCompletedEvent() throws IOException {
-        assertEquals(Optional.of(new Usage(964, 86, 1050)), codec.decodeUsage(fixture("responses-text.sse")));
+        assertEquals(Optional.of(new Usage(964, 86, 1050, 0)), codec.decodeUsage(fixture("responses-text.sse")));
     }
 
     @Test

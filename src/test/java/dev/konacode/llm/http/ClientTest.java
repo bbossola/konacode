@@ -497,7 +497,8 @@ class ClientTest {
                 if (!usage.isObject()) {
                     return Optional.empty();
                 }
-                return Optional.of(new Usage(usage.path("prompt_tokens").asInt(), usage.path("completion_tokens").asInt(), usage.path("total_tokens").asInt()));
+                return Optional.of(new Usage(usage.path("prompt_tokens").asInt(), usage.path("completion_tokens").asInt(), usage.path("total_tokens").asInt(),
+                        usage.path("prompt_tokens_details").path("cached_tokens").asInt()));
             } catch (JsonProcessingException e) {
                 return Optional.empty();
             }

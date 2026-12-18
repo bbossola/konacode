@@ -169,9 +169,7 @@ public final class ChatCompletionsCodec implements Codec {
         if (!usage.isObject()) {
             return Optional.empty();
         }
-        return Optional.of(new Usage(
-                usage.path("prompt_tokens").asInt(0),
-                usage.path("completion_tokens").asInt(0),
-                usage.path("total_tokens").asInt(0)));
+        return Optional.of(new Usage(usage.path("prompt_tokens").asInt(0), usage.path("completion_tokens").asInt(0), usage.path("total_tokens").asInt(0),
+                usage.path("prompt_tokens_details").path("cached_tokens").asInt(0)));
     }
 }
