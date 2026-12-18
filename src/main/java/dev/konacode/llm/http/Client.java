@@ -168,7 +168,7 @@ public final class Client implements LlmClient {
         }
 
         codec.decodeUsage(response.body()).ifPresent(usage ->
-                trace.emit(new TokensUsed(usage.prompt(), usage.completion(), usage.total())));
+                trace.emit(new TokensUsed(usage.prompt(), usage.completion(), usage.total(), usage.cached())));
 
         return codec.decodeResponse(response.body());
     }

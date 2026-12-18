@@ -19,7 +19,7 @@ class LevelTest {
 
     @Test
     void offKeepsNothing() {
-        assertEquals(Optional.empty(), Level.OFF.keep(new TokensUsed(1, 2, 3)));
+        assertEquals(Optional.empty(), Level.OFF.keep(new TokensUsed(1, 2, 3, 0)));
     }
 
     @Test
@@ -80,7 +80,7 @@ class LevelTest {
     @Test
     void aFromAgentGoesWhenTheEventInsideItGoes() {
         assertEquals(Optional.empty(),
-                Level.OFF.keep(new FromAgent("judge", new TokensUsed(1, 2, 3))));
+                Level.OFF.keep(new FromAgent("judge", new TokensUsed(1, 2, 3, 0))));
     }
 
     @Test
