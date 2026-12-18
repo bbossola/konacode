@@ -111,6 +111,14 @@ sees the task: six tools, a fixed command timeout, a limit of 8 requests, and a 
 you can compact. The model cannot see how large its context is, or what the turn costs. FreeHand
 mode removes those decisions, and shows the model those numbers.
 
+> **Use FreeHand mode at your own risk.** FreeHand mode is an experiment. The model writes every
+> command, and `bash` can reach every file that your user can reach. The judge is a second model,
+> and it can make a mistake: it can allow a command that does damage. The answers of the judge can
+> also change from one session to the next. konacode gives no warranty, as the [MIT license](LICENSE)
+> says. Start FreeHand mode only in a folder that git or a backup protects, and with no secret in
+> the environment. A container or a virtual machine is safer. Read each question before you answer
+> it.
+
 ### The inspiration
 
 [microsoft/FreeHand](https://github.com/microsoft/FreeHand) tests the opposite approach to a
