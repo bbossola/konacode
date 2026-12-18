@@ -7,6 +7,7 @@ import dev.konacode.trace.TraceEvent.ReplyReceived;
 import dev.konacode.trace.TraceEvent.RequestSent;
 import dev.konacode.trace.TraceEvent.RetryRequested;
 import dev.konacode.trace.TraceEvent.TokensUsed;
+import dev.konacode.trace.TraceEvent.TranscriptEdited;
 import dev.konacode.trace.TraceEvent.ToolCalled;
 import dev.konacode.trace.TraceEvent.ToolFinished;
 import dev.konacode.trace.TraceEvent.TurnEnded;
@@ -87,6 +88,7 @@ public enum Level {
             case IterationStarted e -> e;
             case TurnEnded e -> e;
             case TokensUsed e -> e;
+            case TranscriptEdited e -> e;
         };
     }
 

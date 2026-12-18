@@ -7,6 +7,7 @@ import dev.konacode.trace.TraceEvent.Judged;
 import dev.konacode.trace.TraceEvent.Outcome;
 import dev.konacode.trace.TraceEvent.RequestSent;
 import dev.konacode.trace.TraceEvent.TokensUsed;
+import dev.konacode.trace.TraceEvent.TranscriptEdited;
 import dev.konacode.trace.TraceEvent.ToolCalled;
 import dev.konacode.trace.TraceEvent.TurnEnded;
 import org.junit.jupiter.api.Test;
@@ -75,6 +76,19 @@ class JsonlTraceTest {
         assertEquals("mvn -q test", line.get("toolOperand").asText());
         assertEquals("allow", line.get("verdict").asText());
         assertEquals(412, line.get("millis").asLong());
+    }
+
+    @Test
+    void writesAnEditOfTheTranscript() throws IOException {
+        trace(Level.BASIC).emit(new TranscriptEdited(3, true, 42, 17, ""));
+
+        JsonNode line = onlyLine();
+        assertEquals("transcript_edited", line.get("event").asText());
+        assertEquals(3, line.get("turn").asInt());
+        assertTrue(line.get("used").asBoolean());
+        assertEquals(42, line.get("before").asInt());
+        assertEquals(17, line.get("after").asInt());
+        assertEquals("", line.get("reason").asText());
     }
 
     @Test

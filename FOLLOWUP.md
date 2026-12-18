@@ -176,6 +176,17 @@ change.
   reads the block as the first user message, and the block stays in the opening too.
 - **No test covers the wiring in `Main.main`.** The tests prove `build` in both modes, but not that
   `main` adds the meter, reads `prices.json` and looks for `bash` only in FreeHand mode.
+- **The transcript does not check the order of the roles.** An edit can leave two user messages in
+  a row, or no user message. The OpenAI APIs accept that. A server whose chat template needs the
+  roles to alternate refuses it.
+- **An edit that konacode reads before a request gives the model no line.** That happens when the
+  user stops a turn after an edit, or edits the file between two turns. The trace gets the event.
+  A refused edit there is written over, and the model is not told.
+- **The transcript folder is not checked for a symbolic link,** and a temporary file stays when
+  the JVM is killed between the write and the move. The sweep removes only session files.
+- **An edit that the provider still refuses makes every later request fail.** konacode checks
+  what it knows. A wider fix keeps the conversation from before a used edit, and restores it when
+  the first request after the edit fails.
 
 ## 4. Streaming, and interrupting a turn
 

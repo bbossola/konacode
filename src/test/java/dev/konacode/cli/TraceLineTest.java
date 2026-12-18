@@ -6,6 +6,7 @@ import dev.konacode.trace.TraceEvent.Judged;
 import dev.konacode.trace.TraceEvent.Outcome;
 import dev.konacode.trace.TraceEvent.ReplyReceived;
 import dev.konacode.trace.TraceEvent.TokensUsed;
+import dev.konacode.trace.TraceEvent.TranscriptEdited;
 import dev.konacode.trace.TraceEvent.ToolCalled;
 import dev.konacode.trace.TraceEvent.TurnEnded;
 import org.junit.jupiter.api.Test;
@@ -62,6 +63,12 @@ class TraceLineTest {
     void showsWhatTheJudgeAnswered() {
         assertEquals("allow run_command 412ms mvn -q test",
                 TraceLine.of(new Judged("run_command", "allow", 412, "mvn -q test")));
+    }
+
+    @Test
+    void showsAnEditOfTheTranscript() {
+        assertEquals("transcript edited and used, messages before: 42, after: 17", TraceLine.of(new TranscriptEdited(3, true, 42, 17, "")));
+        assertEquals("transcript edited and refused: The file is not valid JSON.", TraceLine.of(new TranscriptEdited(3, false, 42, 17, "The file is not valid JSON.")));
     }
 
     @Test

@@ -50,6 +50,11 @@ message holds the environment, the instruction files of the project and the list
 can use 1000 requests. After each request the model reads a meter line with the context size, the
 tokens, the cost and the time.
 
+The model can edit its own context. konacode writes the conversation to
+`~/.konacode/transcripts/<session>.json` before each request, and the model can remove, shorten or
+reorder messages with a command. konacode checks the shape of an edit and uses it, or keeps the
+conversation it had and says why. The system message is not in the file.
+
 The judge still sees every command. Each judgement is one more request, so `KONACODE_JUDGE_MODEL`
 can name a cheaper model. The meter line holds a cost only for a model in `~/.konacode/prices.json`:
 

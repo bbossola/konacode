@@ -8,6 +8,7 @@ import dev.konacode.trace.TraceEvent.ReplyReceived;
 import dev.konacode.trace.TraceEvent.RequestSent;
 import dev.konacode.trace.TraceEvent.RetryRequested;
 import dev.konacode.trace.TraceEvent.TokensUsed;
+import dev.konacode.trace.TraceEvent.TranscriptEdited;
 import dev.konacode.trace.TraceEvent.ToolCalled;
 import dev.konacode.trace.TraceEvent.ToolFinished;
 import dev.konacode.trace.TraceEvent.TurnEnded;
@@ -48,6 +49,9 @@ final class TraceLine {
             case RetryRequested e -> "retry: " + e.reason();
             case Judged e -> e.verdict() + " " + Ansi.oneLine(e.toolName()) + " " + e.millis()
                     + "ms " + Ansi.oneLine(e.toolOperand());
+            case TranscriptEdited e -> e.used()
+                    ? "transcript edited and used, messages before: " + e.before() + ", after: " + e.after()
+                    : "transcript edited and refused: " + e.reason();
             case FromAgent e -> e.agent() + "> " + of(e.event());
         };
     }

@@ -6,6 +6,7 @@ import dev.konacode.trace.TraceEvent.ReplyReceived;
 import dev.konacode.trace.TraceEvent.RequestSent;
 import dev.konacode.trace.TraceEvent.ToolCalled;
 import dev.konacode.trace.TraceEvent.TokensUsed;
+import dev.konacode.trace.TraceEvent.TranscriptEdited;
 import org.junit.jupiter.api.Test;
 
 import java.util.Optional;
@@ -86,6 +87,13 @@ class LevelTest {
     @Test
     void basicKeepsAJudgement() {
         Judged event = new Judged("run_command", "allow", 412, "mvn -q test");
+
+        assertEquals(Optional.of(event), Level.BASIC.keep(event));
+    }
+
+    @Test
+    void basicKeepsAnEditOfTheTranscript() {
+        TranscriptEdited event = new TranscriptEdited(3, false, 42, 17, "The file is not valid JSON.");
 
         assertEquals(Optional.of(event), Level.BASIC.keep(event));
     }
