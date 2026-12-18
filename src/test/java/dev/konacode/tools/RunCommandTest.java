@@ -1,6 +1,8 @@
 package dev.konacode.tools;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.NullNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -357,5 +359,48 @@ class RunCommandTest {
 
         assertTrue(text.startsWith("bash\n"), text);
         assertTrue(text.endsWith("<exit 0>"), text);
+    }
+
+    private static ObjectNode withTimeout(String line, JsonNode value) {
+        ObjectNode args = command(line);
+        args.set("timeout_seconds", value);
+        return args;
+    }
+
+    @Test
+    void theSchemaOffersATimeoutThatTheModelCanLeaveOut() {
+        ObjectNode schema = tool().inputSchema();
+
+        JsonNode timeout = schema.get("properties").get("timeout_seconds");
+        assertEquals("[\"integer\",\"null\"]", timeout.get("type").toString());
+        assertTrue(timeout.get("description").asText().contains("both 10."), timeout.toString());
+        assertEquals("[\"command\"]", schema.get("required").toString());
+    }
+
+    @Test
+    void aTimeoutAboveTheLimitBelowOneOrNotAWholeNumberRunsNothing() {
+        for (JsonNode value : List.<JsonNode>of(MAPPER.valueToTree(11), MAPPER.valueToTree(0), MAPPER.valueToTree(1.5), MAPPER.valueToTree("5"))) {
+            ToolResult result = tool().execute(withTimeout("touch ran", value));
+
+            ToolResult.Err err = assertInstanceOf(ToolResult.Err.class, result, value.toString());
+            assertTrue(err.message().contains("a whole number from 1 to 10"), err.message());
+            assertFalse(Files.exists(root.resolve("ran")), value.toString());
+        }
+    }
+
+    @Test
+    void aTimeoutUnderTheLimitStopsTheCommandAtThatTime() {
+        long started = System.nanoTime();
+
+        ToolResult result = tool(StopCheck.NEVER, Duration.ofSeconds(30)).execute(withTimeout("sleep 20", MAPPER.valueToTree(1)));
+
+        ToolResult.Err err = assertInstanceOf(ToolResult.Err.class, result);
+        assertTrue(err.message().contains("did not finish in 1 second "), err.message());
+        assertTrue(Duration.ofNanos(System.nanoTime() - started).toSeconds() < 10);
+    }
+
+    @Test
+    void aNullTimeoutUsesTheDefault() {
+        assertInstanceOf(ToolResult.Ok.class, tool().execute(withTimeout("echo hi", NullNode.getInstance())));
     }
 }

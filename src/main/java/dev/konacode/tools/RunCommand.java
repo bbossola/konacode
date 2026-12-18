@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.time.Duration;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -103,6 +104,8 @@ public final class RunCommand implements Tool {
     public ObjectNode inputSchema() {
         return Schemas.object()
                 .requiredString("command", "The shell command line to run, for example 'mvn -q test'.")
+                .optionalInteger("timeout_seconds", "The seconds before konacode stops the command. Give null for the default. The default and the maximum are both "
+                        + timeout.toSeconds() + ".")
                 .build();
     }
 
@@ -130,6 +133,10 @@ public final class RunCommand implements Tool {
         if (line == null) {
             return ToolResult.err("Give a command as a non-empty string in the field 'command'.");
         }
+        Optional<Duration> limit = limit(args);
+        if (limit.isEmpty()) {
+            return ToolResult.err("timeout_seconds must be a whole number from 1 to " + timeout.toSeconds() + ". konacode did not run the command: " + line);
+        }
         Process process;
         try {
             process = new ProcessBuilder(shell, "-c", line)
@@ -142,11 +149,11 @@ public final class RunCommand implements Tool {
         closeInput(process);
         CappedOutput output = new CappedOutput(HEAD_BYTES, TAIL_BYTES);
         Thread drain = drain(process, output);
-        return waitFor(process, drain, output, line);
+        return waitFor(process, drain, output, line, limit.get());
     }
 
-    private ToolResult waitFor(Process process, Thread drain, CappedOutput output, String line) {
-        long deadline = System.nanoTime() + timeout.toNanos();
+    private ToolResult waitFor(Process process, Thread drain, CappedOutput output, String line, Duration limit) {
+        long deadline = System.nanoTime() + limit.toNanos();
         try {
             // The stop is asked first. When both are true in one 50 ms window, a user who pressed
             // ESC must read that they stopped it, and not that konacode ran out of time.
@@ -157,7 +164,7 @@ public final class RunCommand implements Tool {
                 // The subtraction stays correct when nanoTime passes the end of its range.
                 if (System.nanoTime() - deadline >= 0) {
                     return kill(process, drain, output, "This command did not finish in "
-                            + seconds(timeout.toSeconds()) + " and was stopped: " + line);
+                            + seconds(limit.toSeconds()) + " and was stopped: " + line);
                 }
             }
         } catch (InterruptedException e) {
@@ -286,6 +293,19 @@ public final class RunCommand implements Tool {
             return null;
         }
         return command.asText();
+    }
+
+    /** The timeout of this call. The user owns the limit, so the model can ask for less time and never for more. */
+    private Optional<Duration> limit(JsonNode args) {
+        JsonNode value = args.path("timeout_seconds");
+        if (value.isMissingNode() || value.isNull()) {
+            return Optional.of(timeout);
+        }
+        if (!value.isIntegralNumber() || !value.canConvertToLong()) {
+            return Optional.empty();
+        }
+        long seconds = value.asLong();
+        return seconds >= 1 && seconds <= timeout.toSeconds() ? Optional.of(Duration.ofSeconds(seconds)) : Optional.empty();
     }
 
     /**
