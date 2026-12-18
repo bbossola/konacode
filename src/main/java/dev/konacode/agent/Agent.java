@@ -48,6 +48,7 @@ public final class Agent {
     private final Cancellation cancellation;
     private final TurnBudget budget;
     private final ContextNotes notes;
+    private final Optional<Transcript> transcript;
     private int turn;
 
     /** An agent whose maximum never changes. */
@@ -82,6 +83,20 @@ public final class Agent {
                  Cancellation cancellation,
                  TurnBudget budget,
                  ContextNotes notes) {
+        this(client, registry, policy, approvals, conversation, trace, cancellation, budget, notes, Optional.empty());
+    }
+
+    /** @param transcript the file that the model can edit. The loop writes it before each request. In FreeHand mode the same object is also part of {@code notes}, so the line about an edit goes to the last tool result. */
+    public Agent(LlmClient client,
+                 ToolRegistry registry,
+                 ToolPolicy policy,
+                 Approvals approvals,
+                 Conversation conversation,
+                 Trace trace,
+                 Cancellation cancellation,
+                 TurnBudget budget,
+                 ContextNotes notes,
+                 Optional<Transcript> transcript) {
         this.client = Objects.requireNonNull(client, "client");
         this.registry = Objects.requireNonNull(registry, "registry");
         this.policy = Objects.requireNonNull(policy, "policy");
@@ -91,6 +106,7 @@ public final class Agent {
         this.cancellation = Objects.requireNonNull(cancellation, "cancellation");
         this.budget = Objects.requireNonNull(budget, "budget");
         this.notes = Objects.requireNonNull(notes, "notes");
+        this.transcript = Objects.requireNonNull(transcript, "transcript");
     }
 
     public String respond(String userText) {
@@ -189,6 +205,7 @@ public final class Agent {
      * that runs afterwards is never interrupted by accident.
      */
     private AssistantMessage chat(List<ToolSpec> tools) {
+        transcript.ifPresent(file -> file.beforeRequest(turn));
         cancellation.arm();
         try {
             return client.chat(conversation.messages(), tools);
