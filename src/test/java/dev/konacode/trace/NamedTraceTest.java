@@ -26,10 +26,10 @@ class NamedTraceTest {
         NamedTrace trace = new NamedTrace("kona", target);
 
         trace.emit(new TurnStarted(1, "go"));
-        trace.emit(new TokensUsed(1, 2, 3));
+        trace.emit(new TokensUsed(1, 2, 3, 0));
 
         assertEquals(List.of(new FromAgent("kona", new TurnStarted(1, "go")),
-                new FromAgent("kona", new TokensUsed(1, 2, 3))), target.events());
+                new FromAgent("kona", new TokensUsed(1, 2, 3, 0))), target.events());
     }
 
     @Test

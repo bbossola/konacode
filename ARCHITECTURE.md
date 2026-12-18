@@ -126,7 +126,8 @@ than the screen, or less.
 - `ToolCalled` and `ToolFinished` — one pair for each tool the model calls.
 - `TurnEnded` — the loop ends a turn, with the outcome.
 - `RequestSent` and `ReplyReceived` — the provider sends the request and reads the reply.
-- `TokensUsed` — the provider reports the token counts of the reply.
+- `TokensUsed` — the provider reports the token counts of the reply, and how many prompt tokens it
+  read from its cache.
 - `RetryRequested` — the provider sends the same request again. The reply carried a tool call
   written as prose, or the transport failed in a way another attempt may pass.
 - `Judged` — the judge answers about one call, with the tool name, the operand and the verdict.

@@ -182,6 +182,7 @@ public final class JsonlTrace implements Trace {
                 node.put("prompt", e.prompt());
                 node.put("completion", e.completion());
                 node.put("total", e.total());
+                node.put("cached", e.cached());
             }
             case RetryRequested e -> {
                 node.put("event", "retry_requested");

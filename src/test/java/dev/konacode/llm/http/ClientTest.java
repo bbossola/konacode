@@ -387,7 +387,8 @@ class ClientTest {
     void tokensUsedCarriesTheCountsTheReplyReported() throws Exception {
         stubHttpToReturn(200, """
                 {"choices":[{"message":{"content":"hi"}}],
-                 "usage":{"prompt_tokens":5,"completion_tokens":7,"total_tokens":12}}""");
+                 "usage":{"prompt_tokens":5,"completion_tokens":7,"total_tokens":12,
+                          "prompt_tokens_details":{"cached_tokens":3}}}""");
         List<TraceEvent> events = new ArrayList<>();
         Client client = clientWithMockedHttp(events);
 
@@ -398,9 +399,7 @@ class ClientTest {
                 .map(TokensUsed.class::cast)
                 .findFirst()
                 .orElseThrow();
-        assertEquals(5, tokensUsed.prompt());
-        assertEquals(7, tokensUsed.completion());
-        assertEquals(12, tokensUsed.total());
+        assertEquals(new TokensUsed(5, 7, 12, 3), tokensUsed);
     }
 
     @Test
@@ -497,7 +496,8 @@ class ClientTest {
                 if (!usage.isObject()) {
                     return Optional.empty();
                 }
-                return Optional.of(new Usage(usage.path("prompt_tokens").asInt(), usage.path("completion_tokens").asInt(), usage.path("total_tokens").asInt()));
+                return Optional.of(new Usage(usage.path("prompt_tokens").asInt(), usage.path("completion_tokens").asInt(), usage.path("total_tokens").asInt(),
+                        usage.path("prompt_tokens_details").path("cached_tokens").asInt()));
             } catch (JsonProcessingException e) {
                 return Optional.empty();
             }

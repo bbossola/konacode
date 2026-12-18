@@ -44,7 +44,7 @@ final class TraceLine {
                     + " messages, " + e.toolCount() + " tools" + body(e.bodyJson());
             case ReplyReceived e -> "reply " + e.status() + " in " + e.millis() + "ms"
                     + body(e.bodyJson());
-            case TokensUsed e -> "tokens " + e.prompt() + " + " + e.completion() + " = " + e.total();
+            case TokensUsed e -> "tokens " + e.prompt() + " + " + e.completion() + " = " + e.total() + ", " + e.cached() + " cached";
             case RetryRequested e -> "retry: " + e.reason();
             case Judged e -> e.verdict() + " " + Ansi.oneLine(e.toolName()) + " " + e.millis()
                     + "ms " + Ansi.oneLine(e.toolOperand());

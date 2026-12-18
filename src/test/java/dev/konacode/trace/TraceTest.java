@@ -29,7 +29,7 @@ class TraceTest {
     void fanOutSendsOneEventToEverySink() {
         Recorder first = new Recorder();
         Recorder second = new Recorder();
-        TraceEvent event = new TokensUsed(10, 20, 30);
+        TraceEvent event = new TokensUsed(10, 20, 30, 0);
 
         Trace.fanOut(first, second).emit(event);
 
@@ -56,7 +56,7 @@ class TraceTest {
     void aSinkThatThrowsDoesNotStopTheNextSinkOrReachTheCaller() {
         ThrowingSink first = new ThrowingSink();
         Recorder second = new Recorder();
-        TraceEvent event = new TokensUsed(10, 20, 30);
+        TraceEvent event = new TokensUsed(10, 20, 30, 0);
 
         Trace.fanOut(first, second).emit(event);
 

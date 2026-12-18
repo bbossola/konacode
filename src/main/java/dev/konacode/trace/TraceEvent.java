@@ -32,7 +32,7 @@ public sealed interface TraceEvent {
 
     record ReplyReceived(int status, long millis, String bodyJson) implements TraceEvent {}
 
-    record TokensUsed(int prompt, int completion, int total) implements TraceEvent {}
+    record TokensUsed(int prompt, int completion, int total, int cached) implements TraceEvent {}
 
     record RetryRequested(String reason) implements TraceEvent {}
 

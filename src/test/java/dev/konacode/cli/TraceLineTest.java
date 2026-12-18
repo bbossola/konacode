@@ -27,7 +27,7 @@ class TraceLineTest {
 
     @Test
     void showsTheTokenCounts() {
-        assertEquals("tokens 11 + 22 = 33", TraceLine.of(new TokensUsed(11, 22, 33)));
+        assertEquals("tokens 11 + 22 = 33, 8 cached", TraceLine.of(new TokensUsed(11, 22, 33, 8)));
     }
 
     @Test

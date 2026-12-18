@@ -203,7 +203,8 @@ public final class ResponsesCodec implements Codec {
             if (event.path("type").asText("").equals("response.completed")) {
                 JsonNode usage = event.path("response").path("usage");
                 if (usage.isObject()) {
-                    return Optional.of(new Usage(usage.path("input_tokens").asInt(0), usage.path("output_tokens").asInt(0), usage.path("total_tokens").asInt(0)));
+                    return Optional.of(new Usage(usage.path("input_tokens").asInt(0), usage.path("output_tokens").asInt(0), usage.path("total_tokens").asInt(0),
+                            usage.path("input_tokens_details").path("cached_tokens").asInt(0)));
                 }
             }
         }
