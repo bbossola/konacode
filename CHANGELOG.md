@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 — 2026-12-18
+
+konacode 0.2.0 put a control layer around the loop. 0.3.0 adds a second way to run the same loop:
+FreeHand mode gives the decisions to the model. The default mode gains a plan tool, `/compact`, a
+ChatGPT subscription and the full output of a long command.
 
 ### FreeHand mode
 
@@ -29,6 +33,31 @@ prints one line that names `codex login`. konacode names itself in `originator` 
 and never claims to be the Codex CLI. The README states the four caveats: no page we could read
 permits or prohibits it, the endpoint has no SLA, OpenAI recommends a key for production, and the
 route can close.
+
+### The plan tool
+
+The `plan` tool records the steps of the work and gives the list back. A turn that records a plan
+can use 24 requests in place of 8. Both numbers are yours: `konacode.maxIterations` and
+`konacode.maxIterations.whenPlanning`. A plan holds 20 steps or less, of 200 characters or less. A
+call to `plan` reaches nothing outside the session, so no judge reads it.
+
+### Long output stays
+
+When konacode cuts the middle of a command output, the whole output stays in
+`~/.konacode/outputs/<session>/<n>.log`, up to 20 MB, and the cut names the file. konacode keeps the
+newest 100 sessions. The judge knows that a command that only reads one of these files is routine.
+The model can give `run_command` a shorter timeout with `timeout_seconds`. The limit stays yours.
+
+### Tokens, reasoning and the cache
+
+The trace shows the cached tokens of each reply. With the Responses API, konacode asks for the
+encrypted reasoning of the model and sends it back on the next request. Every request of a session
+holds one cache key, and a Codex login sends it as the `session-id` header. A live run showed the
+cache hits.
+
+### Dependencies
+
+Jackson 2.22.2 to 2.22.3.
 
 ### The transport and the providers
 

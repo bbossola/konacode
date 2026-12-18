@@ -254,20 +254,15 @@ To see what happened, start konacode with `-Dkonacode.trace=basic`. The trace fi
 judgement, each edit of the transcript and the tokens of each request. `/trace basic` shows the same
 lines on the screen.
 
-## What is new in 0.2.0
+## What is new in 0.3.0
 
-0.1.0 was the loop, three tools and two interfaces. The loop is the same. Everything 0.2.0 adds is
-a control layer around it.
+0.2.0 put a control layer around the loop. 0.3.0 adds a second way to run the same loop.
 
-- **konacode asks before it acts outside this project.** A tool states what one call does, a
-  policy decides, and the loop asks you. `a` remembers the answer for the session.
-- **A judge answers first.** A second agent reads every question the policy writes and answers
-  allow, ask or deny. A piped session is no longer wide open.
-- **Two more tools**: `delete_file` and `run_command`.
-- **`esc` stops a turn**, and the tools stop between two steps of their work.
-- **konacode says what it did.** Nine kinds of trace event, on the screen with `/trace` and in a
-  file in `~/.konacode/traces/`.
-- **Skills.** `/skill` loads reusable instructions from `~/.konacode/skills/`.
+- **[FreeHand mode](#freehand-mode).** The model gets one bash tool, a prompt with no advice, a
+  meter, and a file that holds its context, which it can edit.
+- **A plan tool.** A turn that records a plan can use 24 requests in place of 8.
+- **`/compact`** replaces the conversation with a summary that the model writes.
+- **[A ChatGPT subscription](#a-chatgpt-subscription)** can pay for the requests.
 - **Long output stays.** When konacode cuts the middle of an output, the whole output stays in
   `~/.konacode/outputs/`, and the cut names the file.
 
