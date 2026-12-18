@@ -232,6 +232,15 @@ class ResponsesCodecTest {
     }
 
     @Test
+    void readsTheCachedCountFromTheCompletedEvent() {
+        String body = """
+                data: {"type":"response.completed","response":{"usage":{"input_tokens":900,"input_tokens_details":{"cached_tokens":640},"output_tokens":50,"total_tokens":950}}}
+                """;
+
+        assertEquals(Optional.of(new Usage(900, 50, 950, 640)), codec.decodeUsage(body));
+    }
+
+    @Test
     void usageIsEmptyWhenTheStreamHasNoneAndNeverThrows() {
         assertEquals(Optional.empty(), codec.decodeUsage("data: not json\n"));
         assertEquals(Optional.empty(), codec.decodeUsage("data: {\"type\":\"response.completed\",\"response\":{}}\n"));
