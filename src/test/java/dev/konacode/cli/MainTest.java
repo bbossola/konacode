@@ -2,6 +2,7 @@ package dev.konacode.cli;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.konacode.agent.Cancellation;
+import dev.konacode.agent.ContextNotes;
 import dev.konacode.agent.ToolApproval.Answer;
 import dev.konacode.agent.TurnBudget;
 import dev.konacode.llm.LlmClient;
@@ -74,6 +75,7 @@ class MainTest {
     private static final class ScriptedClient implements LlmClient {
         private final Deque<AssistantMessage> script = new ArrayDeque<>();
         final List<List<Message>> histories = new ArrayList<>();
+        final List<List<ToolSpec>> tools = new ArrayList<>();
 
         ScriptedClient reply(AssistantMessage message) {
             script.add(message);
@@ -83,6 +85,7 @@ class MainTest {
         @Override
         public AssistantMessage chat(List<Message> history, List<ToolSpec> tools) {
             histories.add(List.copyOf(history));
+            this.tools.add(List.copyOf(tools));
             AssistantMessage next = script.poll();
             return next != null ? next : new AssistantMessage("out of replies", List.of());
         }
@@ -583,5 +586,66 @@ class MainTest {
     void noBashOnThePathFailsLoudly() {
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> Main.requireBash(root.toString()));
         assertEquals("konacode.mode=freehand runs bash -c, but konacode found no bash on the PATH.", e.getMessage());
+    }
+
+    private static final String CONTEXT = "<context>\n</context>";
+
+    private void freehand(LlmClient client, RecordingUi ui, ContextNotes notes) {
+        Workspace workspace = new Workspace(root);
+        SkillRegistry skills = new SkillRegistry(new Workspace(root.resolve("skills")));
+        Main.build(client, new ScriptedClient(), skills, ui, Level.OFF, new Cancellation(), new TurnBudget(1000, 1000), Trace.NONE, workspace, Duration.ofSeconds(600), outputs,
+                Main.Mode.FREEHAND, CONTEXT, notes).run();
+    }
+
+    @Test
+    void theFreehandPromptDescribesTheRuntimeAndGivesNoAdvice() {
+        String prompt = Main.freehandPrompt(root);
+
+        assertTrue(prompt.startsWith("You are konacode, a coding agent. You run inside a small loop."), prompt);
+        assertTrue(prompt.contains("The working directory is " + root + ". The tool is run_command."), prompt);
+        assertTrue(prompt.contains("one line that starts with <meter:"), prompt);
+        assertTrue(prompt.contains("When the task is done, reply without a tool call."), prompt);
+        assertFalse(prompt.contains("plan"), prompt);
+        assertFalse(prompt.contains("edit_file"), prompt);
+    }
+
+    @Test
+    void theFreehandLoopSendsTheOpeningAndOneBashTool() {
+        ScriptedClient client = new ScriptedClient().reply(new AssistantMessage("hi", List.of()));
+
+        freehand(client, new RecordingUi("hello"), ContextNotes.NONE);
+
+        List<Message> history = client.histories.get(0);
+        assertEquals(new Message.SystemMessage(Main.freehandPrompt(new Workspace(root).root())), history.get(0));
+        assertEquals(new Message.UserMessage(CONTEXT), history.get(1));
+        assertEquals(new AssistantMessage("Understood.", List.of()), history.get(2));
+        assertEquals(new Message.UserMessage("hello"), history.get(3));
+        assertEquals(List.of("run_command"), client.tools.get(0).stream().map(ToolSpec::name).toList());
+        assertTrue(client.tools.get(0).get(0).description().contains("The command runs with `bash -c`."), client.tools.get(0).get(0).description());
+    }
+
+    @Test
+    void theFreehandToolListHoldsOnlyRunCommand() {
+        RecordingUi ui = new RecordingUi("/tools");
+
+        freehand(new ScriptedClient(), ui, ContextNotes.NONE);
+
+        String shown = String.join("\n", ui.answers);
+        assertTrue(shown.contains("run_command"), shown);
+        assertFalse(shown.contains("read_file"), shown);
+        assertFalse(shown.contains("plan"), shown);
+    }
+
+    @Test
+    void theFreehandLoopAddsTheNotesToTheToolResult() {
+        ScriptedClient client = new ScriptedClient()
+                .reply(new AssistantMessage("", List.of(new ToolCall("1", "run_command", "{\"command\":\"echo hi\",\"timeout_seconds\":null}"))))
+                .reply(new AssistantMessage("done", List.of()));
+
+        freehand(client, new RecordingUi("/policy allow-all", "say hi"), (turn, iteration) -> List.of("<meter: test>"));
+
+        String result = lastToolMessage(client.histories.get(1)).content();
+        assertTrue(result.startsWith("hi\n"), result);
+        assertTrue(result.endsWith("<meter: test>"), result);
     }
 }
