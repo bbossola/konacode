@@ -11,12 +11,31 @@ import dev.konacode.llm.Message.SystemMessage;
 import dev.konacode.llm.Message.ToolMessage;
 import dev.konacode.llm.Message.UserMessage;
 import dev.konacode.llm.ToolCall;
+import dev.konacode.trace.Trace;
+import dev.konacode.trace.TraceEvent.TranscriptEdited;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /**
  * The context of the model, in a file that the model can edit.
@@ -158,8 +177,200 @@ public final class Transcript implements ContextNotes {
         return items;
     }
 
+    static final long MAX_BYTES = 16L * 1024 * 1024;
+
+    private static final DateTimeFormatter NAME = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH-mm-ss-SSS").withZone(ZoneOffset.UTC);
+
+    private static final Pattern SESSION_FILE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}T\\d{2}-\\d{2}-\\d{2}-\\d{3}\\.json");
+
+    private final Path file;
+    private final Conversation conversation;
+    private final Trace trace;
+
+    /** The messages after the system message, as konacode wrote them last. */
+    private List<Message> written = List.of();
+
+    /** The SHA-256 of the bytes konacode wrote last. Null when the write failed, and then there is no edit to read. */
+    private byte[] digest;
+
+    public Transcript(Path file, Conversation conversation, Trace trace) {
+        this.file = Objects.requireNonNull(file, "file");
+        this.conversation = Objects.requireNonNull(conversation, "conversation");
+        this.trace = Objects.requireNonNull(trace, "trace");
+    }
+
+    public Path file() {
+        return file;
+    }
+
+    /**
+     * The file of this session in {@code folder}. It removes the oldest session files first, so the
+     * folder keeps {@code keep} files with this one, and it removes only a file with the name of a
+     * session. It never throws, because a sweep that fails is no failure of konacode.
+     */
+    public static Path file(Path folder, int keep, Instant now) {
+        List<Path> old;
+        try (Stream<Path> files = Files.list(folder)) {
+            old = files.filter(path -> SESSION_FILE.matcher(path.getFileName().toString()).matches()).sorted().toList();
+        } catch (IOException | UncheckedIOException e) {
+            old = List.of();
+        }
+        for (int index = 0; index < old.size() - (keep - 1); index++) {
+            try {
+                Files.deleteIfExists(old.get(index));
+            } catch (IOException ignored) {
+                // The next session tries this file again.
+            }
+        }
+        return folder.resolve(NAME.format(now) + ".json");
+    }
+
+    /**
+     * Before each request: an edit, then the write. The line about an edit here reaches the trace
+     * only, because no tool result follows it for the model to read. It never throws, because the
+     * file is a copy and a copy must never end a turn.
+     */
+    void beforeRequest(int turn) {
+        try {
+            readEdit(turn);
+            write();
+        } catch (RuntimeException e) {
+            digest = null;
+        }
+    }
+
+    /** At the end of an iteration, so the line about an edit goes to the last tool result. */
     @Override
     public List<String> after(int turn, int iteration) {
-        return List.of();
+        return readEdit(turn).map(List::of).orElse(List.of());
+    }
+
+    private Optional<String> readEdit(int turn) {
+        if (digest == null) {
+            return Optional.empty();
+        }
+        if (Files.isSymbolicLink(file)) {
+            return refuse(turn, "The file is a symbolic link.");
+        }
+        byte[] bytes;
+        try {
+            if (Files.size(file) > MAX_BYTES) {
+                return refuse(turn, "The file is larger than 16 MB.");
+            }
+            bytes = Files.readAllBytes(file);
+        } catch (IOException e) {
+            return refuse(turn, "konacode cannot read the file.");
+        }
+        if (Arrays.equals(sha256(bytes), digest)) {
+            return Optional.empty();
+        }
+        List<Message> current = conversation.messages();
+        int prefix = 1 + written.size();
+        if (current.size() < prefix || !current.subList(1, prefix).equals(written)) {
+            return refuse(turn, "konacode changed the conversation after it wrote the file.");
+        }
+        List<Message> edited;
+        try {
+            edited = decode(bytes);
+            checkReasoning(edited);
+        } catch (Refused e) {
+            return refuse(turn, e.getMessage());
+        }
+        List<Message> merged = new ArrayList<>();
+        merged.add(current.get(0));
+        merged.addAll(edited);
+        merged.addAll(current.subList(prefix, current.size()));
+        Optional<String> fault = pairingFault(merged.subList(1, merged.size()));
+        if (fault.isPresent()) {
+            return refuse(turn, fault.get());
+        }
+        int before = written.size();
+        conversation.restart(merged);
+        written = List.copyOf(edited);
+        digest = sha256(bytes);
+        trace.emit(new TranscriptEdited(turn, true, before, edited.size(), ""));
+        return Optional.of("<transcript: konacode used your edit, " + before + " messages before, " + edited.size() + " after>");
+    }
+
+    /** konacode keeps the messages it had, and writes them again, so a refusal is reported once. */
+    private Optional<String> refuse(int turn, String reason) {
+        trace.emit(new TranscriptEdited(turn, false, written.size(), 0, reason));
+        write();
+        return Optional.of("<transcript: konacode did not use your edit. " + reason + ">");
+    }
+
+    /** The provider encrypts a reasoning item and refuses one that it did not write, so the model can remove an item and cannot change one. */
+    private void checkReasoning(List<Message> edited) throws Refused {
+        Set<String> known = new HashSet<>();
+        for (Message message : written) {
+            if (message instanceof AssistantMessage assistant) {
+                known.addAll(assistant.reasoning());
+            }
+        }
+        for (int index = 0; index < edited.size(); index++) {
+            if (edited.get(index) instanceof AssistantMessage assistant && !known.containsAll(assistant.reasoning())) {
+                throw new Refused("Message " + (index + 1) + " holds a reasoning item that konacode did not write.");
+            }
+        }
+    }
+
+    /**
+     * A provider refuses a result that does not follow its call, and a call with no result. A call
+     * that is open at the end is the call that runs now, so it needs no result yet.
+     */
+    static Optional<String> pairingFault(List<Message> messages) {
+        Set<String> open = new HashSet<>();
+        int callAt = 0;
+        for (int index = 0; index < messages.size(); index++) {
+            Message message = messages.get(index);
+            if (message instanceof ToolMessage tool) {
+                if (!open.remove(tool.toolCallId())) {
+                    return Optional.of("The tool result in message " + (index + 1) + " does not follow its call.");
+                }
+                continue;
+            }
+            if (!open.isEmpty()) {
+                return Optional.of("The call in message " + callAt + " has no result.");
+            }
+            if (message instanceof AssistantMessage assistant && assistant.hasToolCalls()) {
+                assistant.toolCalls().forEach(call -> open.add(call.id()));
+                callAt = index + 1;
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** With a temporary file and an atomic move, so the model never reads half a file. A failure leaves no edit to read. */
+    private void write() {
+        List<Message> messages = conversation.messages();
+        List<Message> body = List.copyOf(messages.subList(1, messages.size()));
+        Path temporary = null;
+        try {
+            byte[] bytes = encode(body);
+            Files.createDirectories(file.getParent());
+            temporary = Files.createTempFile(file.getParent(), ".transcript-", ".tmp");
+            Files.write(temporary, bytes);
+            Files.move(temporary, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            written = body;
+            digest = sha256(bytes);
+        } catch (IOException | RuntimeException e) {
+            digest = null;
+        } finally {
+            if (temporary != null) {
+                try {
+                    Files.deleteIfExists(temporary);
+                } catch (IOException ignored) {
+                    // A temporary file that stays costs disk space only.
+                }
+            }
+        }
+    }
+
+    private static byte[] sha256(byte[] bytes) {
+        try {
+            return MessageDigest.getInstance("SHA-256").digest(bytes);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("Every Java runtime has SHA-256.", e);
+        }
     }
 }
