@@ -217,7 +217,8 @@ the system message only, so the default mode does not change. `Commands` and `Co
 
 **An instruction file is text that an attacker can write.** The judge never reads the conversation,
 so a file in the block cannot change a verdict. The file can still change what the model tries.
-FreeHand reads the project files only in a folder that the user trusts. See "Questions for review".
+FreeHand reads the project files only in a folder that the user trusts. konacode reads them with
+no question: the user starts konacode in the folder, and the judge still sees every command.
 
 ## Part 3 — the transcript
 
@@ -503,6 +504,10 @@ the judge and a standing permission name one tool. The description says which sh
 **Use bash in the default mode too.** One shell is simpler. But some systems have no bash, and the
 default mode works there today.
 
+**Ask once for each folder before konacode reads its instruction files.** FreeHand does this. But
+konacode would need a store for the answers, and the judge already sees every command that a file
+can lead the model to try.
+
 **Put the context of the project in the system prompt.** It would survive `/clear` with no change to
 `Commands`. But the model could not remove it, and an instruction file can hold 40,000 characters
 that every request then pays for.
@@ -589,8 +594,4 @@ uses events it builds.
 4. FreeHand mode runs `bash -c`. The default mode keeps `sh -c`.
 5. The model gets the reasoning items, the full output of a long command and the context of the
    project, as in FreeHand.
-
-## Questions for review
-
-1. Must konacode read the instruction files of the project with no question? FreeHand asks once for
-   each folder, and keeps the answer. konacode has no store for that answer.
+6. konacode reads the instruction files of the project with no question.
