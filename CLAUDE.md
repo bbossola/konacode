@@ -12,7 +12,7 @@ extending any of them is a new class rather than a rewrite.
 
 ```bash
 sdk use java 21.0.2-open        # the default java on this machine is 11; konacode needs 21
-mvn test                        # 756 tests, all offline, no network
+mvn test                        # 764 tests, all offline, no network
 mvn package                     # produces an executable jar
 OPENAI_API_KEY=sk-... java -jar target/konacode.jar
 ```
@@ -101,7 +101,7 @@ and write a verdict of its own. A payload with nothing after it can forge nothin
 | `ClientConfig` | record `(credential, model, judgeModel, baseUrl, timeout)` | The settings of one transport. It reads no environment variable and names no provider. `forJudge()` gives the same credential, base URL and timeout, with the model the judge uses. `uri(path)` builds the endpoint by concatenation, because `URI.resolve` drops a trailing `/v1`. |
 | `Codec` | interface | `path()`, `accept()`, `encodeRequest`, `decodeResponse`, `decodeUsage`. The wire format of one endpoint, with no HTTP, so a codec is tested against fixtures. |
 | `Credential` | interface | `headers()` and `hint(status)`. Both abstract and not a default, so a new credential must answer both. That is the force a sealed switch would give, and it lets each provider own its kinds. |
-| `Usage` | record `(prompt, completion, total)` | The token counts of one reply. Each codec reads them in `decodeUsage`, and never throws: a count is a diagnostic, so a reply konacode cannot read here has no counts and is not a failed turn. |
+| `Usage` | record `(prompt, completion, total, cached)` | The token counts of one reply. `cached` is the part of `prompt` that the provider read from its cache, and it is last so that no count changes place. Each codec reads them in `decodeUsage`, and never throws: a count is a diagnostic, so a reply konacode cannot read here has no counts and is not a failed turn. |
 | `TransientFailure` | extends `LlmException`, package-private | A failure another attempt may pass: `429`, `502`, `503`, `504`, or a request that did not arrive. `sendOnce` states this fact and decides nothing; `sendUntilDelivered` reads the type and decides. It carries `retryReason` beside the message, because the message holds the answer of the provider and a trace line must carry only the words konacode wrote. Every other status ends the turn at once: the model cannot fix a 401, and a second attempt wastes the time of the user twice. |
 | `ReplyValidator` | class, one for each request | Finds a tool call that the model wrote as prose. Owns the budget for a second attempt. `accepts` is final, so the retry loop in the client always stops. `isMisencodedToolCall` is the extension point for the quirk of another model. |
 
