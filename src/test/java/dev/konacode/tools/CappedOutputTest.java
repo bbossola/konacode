@@ -71,4 +71,12 @@ class CappedOutputTest {
         assertThrows(IllegalArgumentException.class, () -> new CappedOutput(0, 10));
         assertThrows(IllegalArgumentException.class, () -> new CappedOutput(10, 0));
     }
+
+    @Test
+    void theNoteGoesInsideTheMarkAndANoteWithNoCutChangesNothing() {
+        assertEquals("A\n<removed 0 lines, 3 bytes from the middle. See x.log>\nB", write(1, 1, "AxyzB").text(". See x.log"));
+        assertEquals("hello", write(10, 10, "hello").text(". See x.log"));
+        assertEquals(true, write(1, 1, "AxyzB").removedAny());
+        assertEquals(false, write(10, 10, "hello").removedAny());
+    }
 }
