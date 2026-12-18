@@ -168,6 +168,14 @@ change.
 - **A file of the full output can say "whole" when an orphan still writes.** When the drain
   thread does not end in time, `keep()` closes the file, and later bytes reach no file. The line
   `<output may be incomplete>` follows the mark, so the reader is told.
+- **In FreeHand mode the judge does not know the skills folder.** The context block tells the
+  model to read a `SKILL.md` when its task matches. That read is a command, so the judge judges it,
+  and in a pipe a question becomes `NO`. Step 6 can add the skills folder to the JSON of the judge,
+  beside `outputsFolder`.
+- **`/compact` in FreeHand mode can repeat the context block in the summary.** The summary prompt
+  reads the block as the first user message, and the block stays in the opening too.
+- **No test covers the wiring in `Main.main`.** The tests prove `build` in both modes, but not that
+  `main` adds the meter, reads `prices.json` and looks for `bash` only in FreeHand mode.
 
 ## 4. Streaming, and interrupting a turn
 

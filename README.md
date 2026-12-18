@@ -51,7 +51,7 @@ can use 1000 requests. After each request the model reads a meter line with the 
 tokens, the cost and the time.
 
 The judge still sees every command. Each judgement is one more request, so `KONACODE_JUDGE_MODEL`
-can name a cheaper model. konacode shows a cost only for a model in `~/.konacode/prices.json`:
+can name a cheaper model. The meter line holds a cost only for a model in `~/.konacode/prices.json`:
 
     { "example-model": { "input": 1.0, "cached": 0.1, "output": 8.0 } }
 
@@ -200,8 +200,8 @@ Plus seven system properties.
 
 | Property | Values | Purpose |
 |---|---|---|
-| `konacode.maxIterations` | a whole number, default `8` | the ceiling on tool calls for one message |
-| `konacode.maxIterations.whenPlanning` | a whole number, default `24` | the ceiling for a turn in which the model records a plan |
+| `konacode.maxIterations` | a whole number, default `8`, or `1000` in FreeHand mode | the ceiling on tool calls for one message |
+| `konacode.maxIterations.whenPlanning` | a whole number, default `24` | the ceiling for a turn in which the model records a plan. FreeHand mode has no plan tool, and refuses this property |
 | `konacode.ui` | `auto`, `plain`, `rich`, default `auto` | which interface to use |
 | `konacode.mode` | `default`, `freehand`, default `default` | whether konacode or the model makes the decisions. See [FreeHand mode](#freehand-mode) |
 | `konacode.trace` | `off`, `basic`, `full`, default `off` | how much the trace file records |

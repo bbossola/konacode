@@ -34,7 +34,8 @@ public final class Compaction {
     /** The user turn that carries the summary. The pair below is the shape {@code /skill} uses. */
     static final String FRAME = "This is the summary of the conversation so far. Continue from it.\n\n";
 
-    static final String ACKNOWLEDGEMENT = "Understood.";
+    /** Public, because the opening of FreeHand mode uses the same reply after its context block. */
+    public static final String ACKNOWLEDGEMENT = "Understood.";
 
     private final LlmClient client;
     private final List<Message> opening;

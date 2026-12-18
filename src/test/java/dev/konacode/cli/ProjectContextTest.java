@@ -9,6 +9,8 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
+import java.util.Optional;
+import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -81,8 +83,8 @@ class ProjectContextTest {
 
         String text = block(directory);
 
-        assertTrue(text.contains("<skills>\nInstructions for one kind of task, one file each. Read a file when your task matches its description.\n- review: Review a change for bugs ("
-                + skill.resolve("SKILL.md") + ")\n</skills>\n"), text);
+        String skills = "<skills>\nInstructions for one kind of task, one file each. Read a file when your task matches its description.\n";
+        assertTrue(text.contains(skills + "- review: Review a change for bugs (" + skill.resolve("SKILL.md") + ")\n</skills>\n"), text);
     }
 
     @Test
@@ -94,5 +96,36 @@ class ProjectContextTest {
 
         assertFalse(text.contains("git root:"), text);
         assertTrue(text.contains("plain rules"), text);
+    }
+
+    @Test
+    void aFileThatIsNotUtf8StaysWithAReplacementCharacter() throws IOException {
+        Path directory = Files.createDirectories(tmp.resolve("plain"));
+        Files.write(directory.resolve("CLAUDE.md"), new byte[] {'c', 'a', 'f', (byte) 0xE9});
+
+        assertTrue(block(directory).contains(">\ncaf\uFFFD\n</project_instructions>"), block(directory));
+    }
+
+    @Test
+    void theCutNeverSplitsASurrogatePair() throws IOException {
+        Path directory = Files.createDirectories(tmp.resolve("plain"));
+        Path file = Files.writeString(directory.resolve("CLAUDE.md"), "a".repeat(39_999) + "\uD83D\uDE00b");
+
+        String text = block(directory);
+
+        assertTrue(text.contains("a".repeat(39_999) + "\n<cut at 40000 characters. The whole file is " + file + ">"), text.substring(text.length() - 300));
+        assertFalse(text.contains("\uD83D"));
+    }
+
+    @Test
+    void theWalkStopsAtAFolderThatAnotherUserOwns() throws IOException {
+        Path repo = Files.createDirectories(tmp.resolve("shared/.git")).getParent();
+        Path work = Files.createDirectories(repo.resolve("work"));
+        Files.writeString(repo.resolve("AGENTS.md"), "planted");
+
+        Function<Path, String> owners = path -> path.startsWith(work) ? "alice" : "mallory";
+
+        assertEquals(Optional.empty(), ProjectContext.gitRoot(work, owners));
+        assertEquals(Optional.of(repo), ProjectContext.gitRoot(work, path -> "alice"));
     }
 }

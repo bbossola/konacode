@@ -56,9 +56,6 @@ public final class Main {
     static final int DEFAULT_MAX_OUTPUT_FOLDERS = 100;
     static final Duration DEFAULT_COMMAND_TIMEOUT = Duration.ofSeconds(600);
 
-    /** The reply after the context block, in the shape that Compaction uses for a summary. */
-    static final String ACKNOWLEDGEMENT = "Understood.";
-
     /** The same as FreeHand {@code max_turns}. A pipe has no {@code esc}, so a model that does not stop must end at a limit. */
     static final int DEFAULT_MAX_ITERATIONS_FREEHAND = 1000;
 
@@ -99,10 +96,14 @@ public final class Main {
         Trace file = JsonlTrace.open(traceLevel,
                 konacodeHome().resolve("traces"),
                 maxTraceFiles, System.err);
-        // The meter is a sink, so it reads every event before a level cuts it.
-        Meter meter = new Meter(prices, InstantSource.system());
-        Trace trace = mode == Mode.FREEHAND ? Trace.fanOut(ui, file, meter) : Trace.fanOut(ui, file);
-        ContextNotes notes = mode == Mode.FREEHAND ? meter : ContextNotes.NONE;
+        Trace trace = Trace.fanOut(ui, file);
+        ContextNotes notes = ContextNotes.NONE;
+        if (mode == Mode.FREEHAND) {
+            // The meter is a sink, so it reads every event before a level cuts it.
+            Meter meter = new Meter(prices, InstantSource.system());
+            trace = Trace.fanOut(ui, file, meter);
+            notes = meter;
+        }
         // JsonlTrace.open falls back to Trace.NONE when it cannot open the file, so the
         // configured level is not always the level the file got.
         Level fileLevel = file == Trace.NONE ? Level.OFF : traceLevel;
@@ -111,9 +112,10 @@ public final class Main {
         SkillRegistry skills = new SkillRegistry(new Workspace(skillsRoot()));
 
         Path outputs = FullOutput.sessionFolder(konacodeHome().resolve("outputs"), DEFAULT_MAX_OUTPUT_FOLDERS, Instant.now());
-        String context = mode == Mode.FREEHAND ? ProjectContext.block(workspace.root(), konacodeHome(), skills, os(), LocalDate.now()) : "";
 
         try (ui; file) {
+            // Inside the try, so a failure to read the folders closes the interface and the trace file.
+            String context = mode == Mode.FREEHAND ? ProjectContext.block(workspace.root(), konacodeHome(), skills, os(), LocalDate.now()) : "";
             HttpClient http = HttpClient.newBuilder().connectTimeout(provider.config().timeout()).build();
             Clients clients = clients(provider, http, trace);
             build(clients.loop(), clients.judge(), skills, ui, fileLevel, cancellation,
@@ -154,7 +156,7 @@ public final class Main {
                         new RunCommand(workspace, cancellation, commandTimeout, RunCommand.SH, RunCommand.DESCRIPTION, outputs),
                         new PlanTool(budget));
         SystemMessage system = new SystemMessage(freehand ? freehandPrompt(workspace.root()) : systemPrompt(workspace.root()));
-        List<Message> opening = freehand ? List.of(system, new UserMessage(context), new AssistantMessage(ACKNOWLEDGEMENT, List.of())) : List.of(system);
+        List<Message> opening = freehand ? List.of(system, new UserMessage(context), new AssistantMessage(Compaction.ACKNOWLEDGEMENT, List.of())) : List.of(system);
         Conversation conversation = new Conversation(opening.toArray(Message[]::new));
         Trace kona = new NamedTrace("kona", trace);
         Judge judge = new AgentJudge(judgeClient, workspace.root(), outputs, trace, cancellation);
@@ -189,13 +191,13 @@ public final class Main {
     static String freehandPrompt(Path directory) {
         return """
                 You are konacode, a coding agent. You run inside a small loop. The loop sends this conversation to \
-                you, runs the tool that you call, and adds the result. How you do the task, and how you use your \
-                context, is your decision.
+                you, runs the tool that you call, and adds the result. How you do the task is your decision.
 
                 The working directory is %s. The tool is run_command.
 
                 At the end of the last tool result of each request, konacode adds one line that starts with <meter:. \
-                It gives the context size, the tokens and the cost of this session, and the time of this turn.
+                It gives the context size and the tokens of this session, the cost when konacode knows the price \
+                of the model, and the time of this turn.
 
                 When the task is done, reply without a tool call. That reply ends the turn, so say what you made \
                 and where.

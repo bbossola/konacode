@@ -35,8 +35,8 @@ public final class Conversation {
      * Removes every message, then adds the given ones.
      *
      * <p>The caller decides what to keep, so this class holds no rule about the system message.
-     * The command {@code /clear} keeps the system message. The command {@code /compact} keeps the
-     * system message and a summary.
+     * The command {@code /clear} keeps the opening. The command {@code /compact} keeps the opening
+     * and a summary. In the default mode the opening is the system message only.
      */
     public void restart(List<Message> messages) {
         this.messages.clear();

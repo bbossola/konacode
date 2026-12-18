@@ -153,8 +153,8 @@ class CompactionTest {
 
         new Compaction(client, List.of(SYSTEM, context, understood), conversation, new Cancellation()).compact();
 
-        assertEquals(List.of(SYSTEM, context, understood, new UserMessage(Compaction.FRAME + "The user read pom.xml."), new AssistantMessage(Compaction.ACKNOWLEDGEMENT, List.of())),
-                conversation.messages());
+        UserMessage summary = new UserMessage(Compaction.FRAME + "The user read pom.xml.");
+        assertEquals(List.of(SYSTEM, context, understood, summary, new AssistantMessage(Compaction.ACKNOWLEDGEMENT, List.of())), conversation.messages());
     }
 
     @Test
