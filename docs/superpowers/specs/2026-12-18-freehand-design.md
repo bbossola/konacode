@@ -25,18 +25,20 @@ benchmarks. It also reports that smaller models do worse with this approach.
 
 **FreeHand is a mode of konacode, and not a fork.** The system property `konacode.mode` selects it.
 The loop, the transport, the codecs, the trace, the policy seam and the two interfaces stay the
-same. The mode changes five things:
+same. The mode changes these things:
 
 | Part | Default mode | FreeHand mode |
 |---|---|---|
 | The tools | six | `run_command` only |
+| The shell | `sh -c` | `bash -c` |
 | The system prompt | four lines of advice | a description of the runtime, with no advice |
+| The first message | none | the environment, the instruction files and the skills |
 | The iteration limit | 8, or 24 with a plan | 1000 |
 | The context | in memory only | in memory, and in a file that the model edits |
 | The meter | none | one line after each request |
 
-The meter and the transcript file are useful alone, so each part is a separate change. See "The
-order of the work".
+Three changes serve both modes: the full output of a long command, the reasoning that the Responses
+API keeps, and the cache key. Each part is a separate change. See "The order of the work".
 
 ## Part 1 — the tool
 
@@ -54,7 +56,8 @@ FreeHand:
 - `DESCRIPTION` — the text of today. It is for a list that also holds the file tools.
 - `DESCRIPTION_WITHOUT_FILE_TOOLS` — the new text. It names no other tool.
 
-`Main` builds the two lists:
+`RunCommand` also takes its shell, and the folder for the full output. See "The shell" and "The
+full output". `Main` builds the two lists:
 
 ```java
 // The default list
@@ -63,14 +66,30 @@ ToolRegistry.of(
         new ReadFile(workspace, cancellation),
         new EditFile(workspace, cancellation),
         new DeleteFile(workspace),
-        new RunCommand(workspace, cancellation, commandTimeout, RunCommand.DESCRIPTION),
+        new RunCommand(workspace, cancellation, commandTimeout, RunCommand.SH, RunCommand.DESCRIPTION, outputs),
         new PlanTool(budget));
 
 // The FreeHand list
-ToolRegistry.of(new RunCommand(workspace, cancellation, commandTimeout, RunCommand.DESCRIPTION_WITHOUT_FILE_TOOLS));
+ToolRegistry.of(new RunCommand(workspace, cancellation, commandTimeout, RunCommand.BASH, RunCommand.DESCRIPTION_WITHOUT_FILE_TOOLS, outputs));
 ```
 
-The description is the only difference. The schema is the same in both lists.
+The shell and the description are the two differences. The schema is the same in both lists.
+
+### The shell
+
+FreeHand runs each command with bash. In FreeHand mode the shell is the only way to act, and a
+large model writes bash: `[[ ]]`, `source`, arrays and `{a,b}`. Where `sh` is `dash`, those lines
+fail.
+
+`RunCommand` holds two constants: `SH` is `sh -c`, and `BASH` is `bash -c`. The default list keeps
+`SH`, so the default mode does not change. The FreeHand list uses `BASH`. In FreeHand mode, `Main`
+looks for `bash` on the `PATH` at start. When it is absent, konacode prints one line and exits 1.
+
+konacode does not use `-l`, which FreeHand uses. A login shell reads the profile of the user, and a
+profile can print text or change the folder. konacode already gives the command its own environment.
+
+A description names the shell and the timeout with `{shell}` and `{timeout}`. `RunCommand` writes
+the values that it holds, so a description cannot name a shell that the tool does not use.
 
 ### The timeout that the model sets
 
@@ -83,8 +102,7 @@ because a model that could raise it would escape the limit. That rule holds. A v
 limit, below 1, or not a whole number is an `Err`, and the command does not run. The `Err` names
 the limit, so the model can call again with a smaller value.
 
-This is the one change to the default mode: its model can now ask for a shorter timeout. It cannot
-ask for a longer one.
+In the default mode, the model can now ask for a shorter timeout. It cannot ask for a longer one.
 
 ### Jobs in the background
 
@@ -98,21 +116,38 @@ leaves the pipe alone. `DESCRIPTION_WITHOUT_FILE_TOOLS` says so, the way FreeHan
 A detached job outlives the shell, so a timeout and `esc` do not end it. That is the purpose of a
 detached job. The description says this too.
 
+### The full output
+
+`CappedOutput` keeps the first 50 KB and the last 50 KB, and the middle is lost. FreeHand saves the
+full output to a file, and its cut mark names the file. The model then searches the file when the
+middle holds what it needs.
+
+`RunCommand` writes the whole stream to `~/.konacode/outputs/<session>/<n>.log` while the command
+runs. konacode keeps the file only when the cap removed bytes, and the `<removed …>` mark ends with
+the path. Otherwise konacode deletes the file.
+
+**The file holds at most 20 MB.** After that, konacode stops writing the file, and the mark says
+that the file is incomplete. This is the reason that `RunCommand` gives today against a temporary
+file: one command that does not stop must not fill the disk. konacode keeps the newest 100 session
+folders, the way `JsonlTrace` keeps its files.
+
+Both modes do this, because one code path is simpler than two. In the default mode the file is
+outside the project, so a read of it goes to the judge.
+
 ### The text of `DESCRIPTION_WITHOUT_FILE_TOOLS`
 
 ```
 Run a shell command in the project directory and give back what it printed.
-The command runs with `sh -c`. Standard output and standard error come back together.
+The command runs with {shell}. Standard output and standard error come back together.
 The last line is `<exit N>`, where N is the exit code.
-konacode stops the command after timeout_seconds. The default and the maximum are both N seconds.
+konacode stops the command after timeout_seconds. The default and the maximum are both {timeout} seconds.
 For a job that must keep running, start it in the background and send its output to a file:
 `nohup CMD > LOG 2>&1 &`. Read the file later. A timeout does not stop that job.
-The command gets no standard input. Long output keeps the first part and the last part.
+The command gets no standard input. Long output keeps the first part and the last part, and the
+mark between them names a file that holds all of it.
 ```
 
-`Main` writes the real number in place of `N`.
-
-## Part 2 — the system prompt
+## Part 2 — the prompt and the context
 
 `Main.freehandPrompt(directory, transcript)` writes it. `MainTest` pins it, the way it pins the
 prompt of today.
@@ -138,6 +173,52 @@ and where.
 The rule about the tool results is the rule that `Transcript` checks. A prompt that hides a rule
 makes the model fail and read an `Err` to learn it.
 
+### The context of the project
+
+FreeHand sends a `<context>` block once, in the first message of a session. konacode does the
+same, with the shape that `Compaction` already uses: the conversation starts with the system
+message, one `UserMessage` that holds the block, and one `AssistantMessage` that acknowledges it.
+The two messages are in the transcript file, so the model can shorten or remove them.
+
+```
+<context>
+<environment>
+directory: /home/b/projects/konacode
+os: Linux 6.8.0 (amd64)
+shell: bash -c
+date: 2026-12-18
+git root: /home/b/projects/konacode
+</environment>
+<user_instructions path="/home/b/.konacode/AGENTS.md">
+...
+</user_instructions>
+<project_instructions path="/home/b/projects/konacode/CLAUDE.md">
+...
+</project_instructions>
+<skills>
+Instructions for one kind of task, one file each. Read a file when your task matches its description.
+- review: Review a change for bugs (/home/b/.konacode/skills/review/SKILL.md)
+</skills>
+</context>
+```
+
+- konacode writes no tag for a part that is absent.
+- The user file is `~/.konacode/AGENTS.md`.
+- The project files go from the git root down to the working directory. In each folder konacode
+  reads the first of `AGENTS.md` and `CLAUDE.md` that exists.
+- konacode cuts each file at 40,000 characters, and the cut names the path.
+- `SkillRegistry` gives the skills. The model reads a `SKILL.md` with the shell, and `/skill`
+  still works.
+
+**The opening.** `/clear` and `/compact` keep the system message today. They keep the opening
+instead: the messages before the first message the user typed. In the default mode the opening is
+the system message only, so the default mode does not change. `Commands` and `Compaction` hold a
+`List<Message> opening` in place of the `SystemMessage`.
+
+**An instruction file is text that an attacker can write.** The judge never reads the conversation,
+so a file in the block cannot change a verdict. The file can still change what the model tries.
+FreeHand reads the project files only in a folder that the user trusts. See "Questions for review".
+
 ## Part 3 — the transcript
 
 ### Where the file is
@@ -157,13 +238,14 @@ place that knows a wire format, and the file stays the same when the user change
     {"role": "user", "text": "run the tests and fix the failure"},
     {"role": "assistant", "text": "", "toolCalls": [
       {"id": "call_1", "name": "run_command", "arguments": "{\"command\":\"mvn -q test\"}"}
-    ]},
+    ], "reasoning": ["{\"type\":\"reasoning\",\"encrypted_content\":\"gAAAA...\"}"]},
     {"role": "tool", "toolCallId": "call_1", "content": "...\n<exit 1>"}
   ]
 }
 ```
 
 `arguments` stays a string, because `ToolCall.argumentsJson` is a raw string on purpose.
+`reasoning` holds strings for the same reason. See "Part 4".
 
 **The system message is not in the file.** `Transcript` writes every message after it, and puts it
 back in front when it reads an edit. Every message in the file is the model's to edit, and the
@@ -202,13 +284,15 @@ messages it had, and writes them to the file again.
    `system` is unknown in the file.
 3. A `tool` message does not follow the `assistant` message that holds its call id, or a call has
    no result. A provider refuses that conversation, so the turn would fail.
+4. A `reasoning` item is not one that konacode wrote. The content is encrypted, and the provider
+   refuses an item that it did not write. The model can remove an item, but it cannot change one.
 
 konacode does not repair an edit. A repair guesses what the model meant, and a wrong guess sends a
 context that nobody wrote.
 
 **The model can edit every message in the file, user messages too.** It can shorten or remove
 what the user typed, and it can rewrite its own replies and the tool results. konacode checks the
-shape of the file and never its content. An edit to a user message changes no safety decision: the
+shape of the file and never its content, except for the encrypted items. An edit to a user message changes no safety decision: the
 loop gives the judge the `userText` it received, and not the text in the conversation.
 
 ### What the model reads about an edit
@@ -225,7 +309,38 @@ prompt text, and a message about a kind of edit teaches the model a rule.
 When the last message is not a `ToolMessage`, the line goes to the trace only. That happens when
 the user edits the file between two turns, and then no model is there to read it.
 
-## Part 4 — the meter
+## Part 4 — the Responses API
+
+### The reasoning
+
+FreeHand keeps the reasoning of the model from one request to the next. The Responses API gives each
+step of reasoning as an item with encrypted content. FreeHand stores the items in the transcript and
+sends them back. konacode sends `store: false` and asks for no item, so the model reasons again
+from zero on each request. `ResponsesCodec` already names this passthrough as the next change.
+
+- `ResponsesCodec` asks for `include: ["reasoning.encrypted_content"]`. It reads each `reasoning`
+  item of the reply, and sends it back in `input` before the calls of the same reply.
+- `AssistantMessage` gains `List<String> reasoning`. Each element is one item, as the raw JSON that
+  the provider wrote. konacode never reads inside an item, the way it never parses `argumentsJson`.
+  A constructor with two arguments gives an empty list, so the call sites of today do not change.
+- `ChatCompletionsCodec` ignores the field. Chat Completions gives no such item, so with an API key
+  the model still reasons again on each request.
+- Both modes get it, because it is a change to the codec. A Codex login uses the Responses API in
+  both modes.
+
+The items add tokens to each request, and the meter shows them. FreeHand keeps them by default.
+
+### The cache key
+
+FreeHand sends the session ID as `prompt_cache_key`, so the provider sends every request of a
+session to the same cache. An edit to the transcript changes the start of the context, so each
+cache hit matters more in this mode.
+
+`ResponsesCodec` takes a cache key in its constructor, and writes it in each request. `Main` makes
+one random UUID for each session. The interface `Codec` does not change. `ChatCompletionsCodec`
+does not send the key, because a local server can refuse a field that it does not know.
+
+## Part 5 — the meter
 
 ### The line
 
@@ -283,7 +398,7 @@ that model out of the file.
 of the iteration. `ContextNotes.NONE` gives no line, and the default mode uses it. In FreeHand mode
 one object joins `Transcript` and `Meter`, so the transcript line comes first.
 
-## Part 5 — the policy
+## Part 6 — the policy
 
 **The default stays the judge.** The mode changes what the model can do, and it does not change
 what konacode allows.
@@ -294,11 +409,12 @@ time and money, and the meter shows the cost. `KONACODE_JUDGE_MODEL` can name a 
 each judgement costs less. A user who runs konacode in a container can type
 `/policy allow-all`, as today. konacode does not select it for the user.
 
-**The judge must know about the file.** The model edits the transcript with a command, and the
-judge has no reason to allow a write to a file in `~/.konacode`. `AgentJudge` gains an optional
-`transcriptPath`. In FreeHand mode the JSON object that the judge reads holds it, and the system
-prompt of the judge gains one sentence: a command that reads or writes the file at `transcriptPath`
-is a routine part of the work.
+**The judge must know about two places.** The model edits the transcript with a command, and it
+reads a full output with a command. Both are in `~/.konacode`, and the judge has no reason to allow
+a command there. `AgentJudge` gains an optional `transcriptPath` and an `outputsFolder`. The JSON
+object that the judge reads holds each one that konacode gives. The system prompt of the judge gains
+one sentence: a command that reads or writes the file at `transcriptPath`, or reads a file in
+`outputsFolder`, is a routine part of the work. The default mode gives `outputsFolder` only.
 
 ## Configuration
 
@@ -327,17 +443,23 @@ what the model reads next, and a user who reads the trace must see that.
 
 | Class | Package | Change |
 |---|---|---|
-| `RunCommand` | `tools` | Takes its description. Holds `DESCRIPTION` and `DESCRIPTION_WITHOUT_FILE_TOOLS`. Gains `timeout_seconds`. |
+| `RunCommand` | `tools` | Takes its shell, its description and the output folder. Holds `SH`, `BASH`, `DESCRIPTION` and `DESCRIPTION_WITHOUT_FILE_TOOLS`. Gains `timeout_seconds`. |
+| `FullOutput` | `tools` | New, package-private. Writes the whole stream to one file, up to 20 MB. |
+| `AssistantMessage` | `llm` | Gains `reasoning`. |
 | `Usage` | `llm.http` | Gains `cached`. |
 | `ChatCompletionsCodec`, `ResponsesCodec` | `llm.openai` | Read the cached count. |
+| `ResponsesCodec` | `llm.openai` | Asks for the reasoning items and sends them back. Takes the cache key. |
+| `Compaction` | `agent` | Keeps the opening in place of the system message. |
+| `Commands` | `cli` | Keeps the opening in place of the system message. |
+| `ProjectContext` | `cli` | New. Writes the `<context>` block. |
 | `TraceEvent` | `trace` | `TokensUsed` gains `cached`. New `TranscriptEdited`. |
 | `ContextNotes` | `agent` | New interface, with `NONE`. |
 | `Meter` | `agent` | New. Implements `Trace` and gives the meter line. |
 | `Prices` | `agent` | New record, read from `prices.json`. |
 | `Transcript` | `agent` | New. Writes the file, reads an edit, checks it, and gives the transcript line. |
 | `Agent` | `agent` | Takes `ContextNotes` and an optional `Transcript`. Reads and writes the file before each request. |
-| `AgentJudge` | `agent` | Takes an optional transcript path. |
-| `Main` | `cli` | Reads `konacode.mode`, and builds the registry, the prompt, the budget and the notes. |
+| `AgentJudge` | `agent` | Takes an optional transcript path and an optional outputs folder. |
+| `Main` | `cli` | Reads `konacode.mode`, and builds the registry, the prompt, the opening, the budget and the notes. Looks for `bash` in FreeHand mode. |
 
 `Meter` and `Transcript` are in `agent`, because the loop calls them and `Conversation` is there.
 `tools` still does not depend on `llm`.
@@ -347,12 +469,15 @@ what the model reads next, and a user who reads the trace must see that.
 Each step is one pull request, and each step is useful alone.
 
 1. **The cached count.** `Usage`, the codecs and `TokensUsed`. The trace shows the cache.
-2. **The meter.** `Meter`, `Prices` and `ContextNotes`. The default mode can turn it on later.
-3. **The tool.** The description argument, the second text and `timeout_seconds`.
-4. **The mode.** `konacode.mode`, the prompt, the registry and the limit, with no transcript file.
-5. **The transcript.** `Transcript`, the new trace event, and the change to the judge.
+2. **The reasoning and the cache key.** `ResponsesCodec` and `AssistantMessage`. Both modes gain.
+3. **The meter.** `Meter`, `Prices` and `ContextNotes`. The default mode can turn it on later.
+4. **The tool.** The shell, the description, `timeout_seconds`, the full output, and the outputs
+   folder for the judge.
+5. **The mode.** `konacode.mode`, the prompt, the opening, the registry and the limit, with no
+   transcript file.
+6. **The transcript.** `Transcript`, the new trace event, and the change to the judge.
 
-After step 4 the mode runs, and a user can compare it with the default mode on one task.
+After step 5 the mode runs, and a user can compare it with the default mode on one task.
 
 ## Rejected alternatives
 
@@ -372,7 +497,15 @@ only place that knows a wire format.
 instead, because a repair sends a context that the model did not write, and the model does not
 learn why.
 
-**Rename `run_command` to `bash`.** The command runs with `sh -c`, and the name would be false.
+**Rename `run_command` to `bash` in FreeHand mode.** The tool then has two names, and the trace,
+the judge and a standing permission name one tool. The description says which shell runs.
+
+**Use bash in the default mode too.** One shell is simpler. But some systems have no bash, and the
+default mode works there today.
+
+**Put the context of the project in the system prompt.** It would survive `/clear` with no change to
+`Commands`. But the model could not remove it, and an instruction file can hold 40,000 characters
+that every request then pays for.
 
 **An enum that selects the description.** It only chooses between two texts, and the text itself
 does that job with no new type.
@@ -401,7 +534,15 @@ the API refuses it. konacode checks the pairs first, so a broken edit costs no f
 
 - Images in the transcript.
 - A fallback when the context passes the window of the model. A `400` ends the turn as an
-  `LlmException` today, and the user can type `/compact`.
+  `LlmException` today, and the user can type `/compact`. **This is a risk.** With 1000 iterations,
+  a long task can pass the window, and FreeHand compacts at that point.
+- The Responses API with an API key, so that the reasoning passes through with a key too.
+- The cache key in `ChatCompletionsCodec`.
+- The size of the window in the meter. konacode does not know it.
+- A trace that the model cannot read. At the level `FULL`, the trace in `~/.konacode/traces` holds
+  every request, so the model can read its removed context again. FreeHand keeps its trace outside
+  the folder where the model works.
+- The prompt part for progress updates that FreeHand adds to an interactive session.
 - Resuming a session from its transcript file.
 - A limit on the cost of a turn, as FreeHand `max_cost_usd`. The meter gives the data for it.
 - Showing the meter on the screen. The trace carries `TokensUsed` at the level `FULL`.
@@ -409,23 +550,32 @@ the API refuses it. konacode checks the pairs first, so a broken edit costs no f
 
 ## Tests
 
-- `RunCommandTest`: the tool gives the description it received, and the schema holds
+- `RunCommandTest`: the tool runs the shell it received, and its description names that shell and
+  the timeout. A long output keeps a file, and the mark names it. A short output keeps no file. A
+  stream past 20 MB stops the file, and the mark says so. The tool gives the description it received, and the schema holds
   `timeout_seconds`. `DESCRIPTION_WITHOUT_FILE_TOOLS` names no other tool. A `timeout_seconds` above the
   limit, below 1, or not a number is an `Err` and starts no process. A value under the limit stops
   a `sleep` at that time.
 - `ChatCompletionsCodecTest`, `ResponsesCodecTest`: the cached count, and 0 when it is absent.
+- `ResponsesCodecTest`: the request asks for the encrypted reasoning and holds the cache key. A
+  reasoning item of the reply comes back in the next request, before the calls of its reply, with
+  the same bytes.
+- `ProjectContextTest`: each tag, no tag for an absent part, the order of the project files, the
+  cut at 40,000 characters, and the list of skills.
+- `CommandsTest`, `CompactionTest`: `/clear` and `/compact` keep the opening.
 - `MeterTest`: totals across two agents, the context from `kona` only, no cost for a model with no
   price, and the format of the line.
 - `TranscriptTest`: the format round trip for each message kind. The file holds no system
-  message, and an edit keeps the system message first. An edit to a user message is used. Each of the three refusals keeps
+  message, and an edit keeps the system message first. An edit to a user message is used. An edit that removes a reasoning item is used. Each of the four refusals keeps
   the conversation. A good edit replaces the messages and keeps the tail. An unchanged file reads
   no edit. A file after `/clear` reads no edit.
 - `AgentTest`: the loop writes the file before each request, sends an edit the model made with a
   tool, and adds the notes to the last `ToolMessage` only.
-- `AgentJudgeTest`: the JSON holds `transcriptPath` in FreeHand mode, and does not hold it in the
+- `AgentJudgeTest`: the JSON holds `outputsFolder` in both modes. It holds `transcriptPath` in FreeHand mode, and does not hold it in the
   default mode.
 - `MainTest`: the FreeHand prompt, the one tool, the limit of 1000, and the refusal of a wrong
-  `konacode.mode` and of `konacode.maxIterations.whenPlanning` in FreeHand mode.
+  `konacode.mode`, of `konacode.maxIterations.whenPlanning` in FreeHand mode, and of FreeHand mode
+  with no `bash`.
 
 Every test stays offline. A test of `Transcript` uses a temporary folder, and a test of `Meter`
 uses events it builds.
@@ -436,3 +586,11 @@ uses events it builds.
 2. The judge stays the default policy in FreeHand mode.
 3. The model can edit every message in the file, user messages too. The system message is not in
    the file.
+4. FreeHand mode runs `bash -c`. The default mode keeps `sh -c`.
+5. The model gets the reasoning items, the full output of a long command and the context of the
+   project, as in FreeHand.
+
+## Questions for review
+
+1. Must konacode read the instruction files of the project with no question? FreeHand asks once for
+   each folder, and keeps the answer. konacode has no store for that answer.
