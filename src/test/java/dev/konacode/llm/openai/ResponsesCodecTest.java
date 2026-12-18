@@ -156,8 +156,38 @@ class ResponsesCodecTest {
 
         assertTrue(request.get("stream").asBoolean());
         assertFalse(request.get("store").asBoolean());
-        assertFalse(request.has("include"), request.toString());
         assertFalse(request.has("reasoning"), request.toString());
+    }
+
+    @Test
+    void everyRequestAsksForTheEncryptedReasoning() {
+        ObjectNode request = codec.encodeRequest("gpt-5.5", List.of(), List.of());
+
+        assertEquals("[\"reasoning.encrypted_content\"]", request.get("include").toString());
+    }
+
+    @Test
+    void aReasoningItemGoesBackWithTheSameBytesBeforeTheTextAndTheCallsOfItsReply() {
+        AssistantMessage reply = codec.decodeResponse(REPLY_WITH_REASONING);
+        List<Message> history = List.of(new UserMessage("what is here?"), reply, new ToolMessage("call_1", "pom.xml"));
+
+        JsonNode input = codec.encodeRequest("gpt-5.5", history, List.of()).get("input");
+
+        assertEquals(5, input.size(), input.toString());
+        assertEquals("user", input.get(0).get("role").asText());
+        assertEquals(REASONING_ITEM, input.get(1).toString());
+        assertEquals("assistant", input.get(2).get("role").asText());
+        assertEquals("function_call", input.get(3).get("type").asText());
+        assertEquals("function_call_output", input.get(4).get("type").asText());
+    }
+
+    @Test
+    void aReasoningItemThatIsNotAJsonObjectIsAnLlmException() {
+        for (String item : List.of("not json", "[]", "")) {
+            List<Message> history = List.of(new AssistantMessage("", List.of(), List.of(item)));
+
+            assertThrows(LlmException.class, () -> codec.encodeRequest("gpt-5.5", history, List.of()), item);
+        }
     }
 
     /** The fixture is a reply the Codex backend sent on 2026-09-21, with the safety identifier redacted. */

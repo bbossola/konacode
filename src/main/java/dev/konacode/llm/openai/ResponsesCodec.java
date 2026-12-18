@@ -27,8 +27,9 @@ import java.util.Optional;
  * nothing proves that the endpoint accepts one. The client reads the whole stream after it closes,
  * so this codec parses the events of one finished stream and holds no state.
  *
- * <p>It sends {@code store: false} and asks for no reasoning item. The model reasons again on each
- * iteration, as it does on Chat Completions. The reasoning passthrough is the next change.
+ * <p>It sends {@code store: false}, so the provider keeps nothing. It asks for the encrypted content
+ * of each reasoning item, keeps each item on the {@link AssistantMessage}, and sends it back in the
+ * next request. The model then continues its reasoning, and does not start again from zero.
  */
 public final class ResponsesCodec implements Codec {
 
@@ -60,6 +61,9 @@ public final class ResponsesCodec implements Codec {
                 case SystemMessage system -> instructions.add(system.text());
                 case UserMessage user -> input.add(message("user", "input_text", user.text()));
                 case AssistantMessage assistant -> {
+                    for (String item : assistant.reasoning()) {
+                        input.add(reasoningItem(item));
+                    }
                     if (!assistant.text().isEmpty()) {
                         input.add(message("assistant", "output_text", assistant.text()));
                     }
@@ -96,6 +100,7 @@ public final class ResponsesCodec implements Codec {
             request.put("tool_choice", "auto");
         }
 
+        request.putArray("include").add("reasoning.encrypted_content");
         request.put("store", false);
         request.put("stream", true);
         return request;
@@ -108,6 +113,20 @@ public final class ResponsesCodec implements Codec {
         ObjectNode part = item.putArray("content").addObject();
         part.put("type", partType);
         part.put("text", text);
+        return item;
+    }
+
+    /** The item goes back as the provider wrote it. konacode never reads inside it. */
+    private JsonNode reasoningItem(String raw) {
+        JsonNode item;
+        try {
+            item = mapper.readTree(raw);
+        } catch (JsonProcessingException e) {
+            throw new LlmException("A reasoning item in the conversation is not JSON.", e);
+        }
+        if (item == null || !item.isObject()) {
+            throw new LlmException("A reasoning item in the conversation is not a JSON object.");
+        }
         return item;
     }
 

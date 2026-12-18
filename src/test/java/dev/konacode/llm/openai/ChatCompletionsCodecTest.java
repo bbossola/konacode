@@ -178,4 +178,12 @@ class ChatCompletionsCodecTest {
         assertEquals("/chat/completions", codec.path());
         assertEquals("application/json", codec.accept());
     }
+
+    @Test
+    void sendsNoReasoningItem() {
+        List<Message> with = List.of(new AssistantMessage("hi", List.of(), List.of("{\"type\":\"reasoning\"}")));
+        List<Message> without = List.of(new AssistantMessage("hi", List.of()));
+
+        assertEquals(codec.encodeRequest("gpt-5-mini", without, List.of()), codec.encodeRequest("gpt-5-mini", with, List.of()));
+    }
 }
