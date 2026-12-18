@@ -5,7 +5,9 @@ import org.junit.jupiter.api.Test;
 import java.nio.charset.StandardCharsets;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CappedOutputTest {
 
@@ -70,5 +72,13 @@ class CappedOutputTest {
     void aCapOfZeroIsRefused() {
         assertThrows(IllegalArgumentException.class, () -> new CappedOutput(0, 10));
         assertThrows(IllegalArgumentException.class, () -> new CappedOutput(10, 0));
+    }
+
+    @Test
+    void theNoteGoesInsideTheMarkAndANoteWithNoCutChangesNothing() {
+        assertEquals("A\n<removed 0 lines, 3 bytes from the middle. See x.log>\nB", write(1, 1, "AxyzB").text(". See x.log"));
+        assertEquals("hello", write(10, 10, "hello").text(". See x.log"));
+        assertTrue(write(1, 1, "AxyzB").removedAny());
+        assertFalse(write(10, 10, "hello").removedAny());
     }
 }

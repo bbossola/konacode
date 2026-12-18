@@ -39,6 +39,14 @@ public final class Schemas {
             return this;
         }
 
+        /** A strict server puts every property in {@code required}, so {@code null} is how the model leaves this one out. */
+        public Builder optionalInteger(String name, String description) {
+            ObjectNode property = properties.putObject(name);
+            property.putArray("type").add("integer").add("null");
+            property.put("description", description);
+            return this;
+        }
+
         /** One array of objects. The item schema comes from a second {@link Schemas#object()}. */
         public Builder requiredArray(String name, String description, ObjectNode items) {
             ObjectNode array = properties.putObject(name);

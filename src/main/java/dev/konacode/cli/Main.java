@@ -19,6 +19,7 @@ import dev.konacode.policy.SelectedPolicy;
 import dev.konacode.skills.SkillRegistry;
 import dev.konacode.tools.DeleteFile;
 import dev.konacode.tools.EditFile;
+import dev.konacode.tools.FullOutput;
 import dev.konacode.tools.ListFiles;
 import dev.konacode.tools.ReadFile;
 import dev.konacode.tools.RunCommand;
@@ -33,6 +34,7 @@ import java.io.IOException;
 import java.net.http.HttpClient;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -41,6 +43,7 @@ public final class Main {
     static final int DEFAULT_MAX_ITERATIONS = 8;
     static final int DEFAULT_MAX_ITERATIONS_WHEN_PLANNING = 24;
     static final int DEFAULT_MAX_TRACE_FILES = 100;
+    static final int DEFAULT_MAX_OUTPUT_FOLDERS = 100;
     static final Duration DEFAULT_COMMAND_TIMEOUT = Duration.ofSeconds(600);
 
     private Main() {
@@ -78,11 +81,13 @@ public final class Main {
         Workspace workspace = workspace();
         SkillRegistry skills = new SkillRegistry(new Workspace(skillsRoot()));
 
+        Path outputs = FullOutput.sessionFolder(Path.of(System.getProperty("user.home"), ".konacode", "outputs"), DEFAULT_MAX_OUTPUT_FOLDERS, Instant.now());
+
         try (ui; file) {
             HttpClient http = HttpClient.newBuilder().connectTimeout(provider.config().timeout()).build();
             Clients clients = clients(provider, http, trace);
             build(clients.loop(), clients.judge(), skills, ui, fileLevel, cancellation,
-                    budget, trace, workspace, commandTimeout).run();
+                    budget, trace, workspace, commandTimeout, outputs).run();
         } catch (Exception e) {
             System.err.println(e.getMessage());
             System.exit(1);
@@ -97,18 +102,18 @@ public final class Main {
      */
     static Repl build(LlmClient client, LlmClient judgeClient, SkillRegistry skills, Ui ui,
                        Level fileLevel, Cancellation cancellation, TurnBudget budget, Trace trace,
-                       Workspace workspace, Duration commandTimeout) {
+                       Workspace workspace, Duration commandTimeout, Path outputs) {
         ToolRegistry registry = ToolRegistry.of(
                 new ListFiles(workspace, cancellation),
                 new ReadFile(workspace, cancellation),
                 new EditFile(workspace, cancellation),
                 new DeleteFile(workspace),
-                new RunCommand(workspace, cancellation, commandTimeout),
+                new RunCommand(workspace, cancellation, commandTimeout, RunCommand.SH, RunCommand.DESCRIPTION, outputs),
                 new PlanTool(budget));
         SystemMessage system = new SystemMessage(systemPrompt(workspace.root()));
         Conversation conversation = new Conversation(system);
         Trace kona = new NamedTrace("kona", trace);
-        Judge judge = new AgentJudge(judgeClient, workspace.root(), trace, cancellation);
+        Judge judge = new AgentJudge(judgeClient, workspace.root(), outputs, trace, cancellation);
         JudgePolicy judgePolicy = new JudgePolicy(new EffectPolicy(), judge, kona);
         SelectedPolicy policies = new SelectedPolicy(judgePolicy);
 

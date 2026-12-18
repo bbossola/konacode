@@ -116,6 +116,8 @@ a control layer around it.
 - **konacode says what it did.** Nine kinds of trace event, on the screen with `/trace` and in a
   file in `~/.konacode/traces/`.
 - **Skills.** `/skill` loads reusable instructions from `~/.konacode/skills/`.
+- **Long output stays.** When konacode cuts the middle of an output, the whole output stays in
+  `~/.konacode/outputs/`, and the cut names the file.
 
 [CHANGELOG.md](CHANGELOG.md) has the whole list.
 
@@ -186,7 +188,7 @@ Plus six system properties.
 | `konacode.ui` | `auto`, `plain`, `rich`, default `auto` | which interface to use |
 | `konacode.trace` | `off`, `basic`, `full`, default `off` | how much the trace file records |
 | `konacode.trace.maxFiles` | a whole number, default `100` | how many trace files konacode keeps |
-| `konacode.command.timeoutSeconds` | a whole number, default `600` | how long one command may run |
+| `konacode.command.timeoutSeconds` | a whole number, default `600` | how long one command may run, and the most the model can ask for |
 
 konacode looks for a terminal. It uses the rich interface when it finds one, and the plain
 interface otherwise. A pipe therefore gets the plain interface.

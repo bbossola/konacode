@@ -59,13 +59,20 @@ final class CappedOutput {
         tailStart = (tailStart + 1) % tail.length;
     }
 
+    String text() {
+        return text("");
+    }
+
     /**
      * What the model reads. A cut can land in the middle of a character, and
      * {@code new String(byte[], Charset)} replaces a bad byte with U+FFFD rather than throwing.
      * konacode never reports a cut as a broken file, and {@code Workspace.readUtf8Capped} states
      * the same rule for a file.
+     *
+     * <p>{@code note} goes inside the removal mark, after the counts, so the mark can name the file
+     * that holds all of the output. With no cut there is no mark, and no note.
      */
-    String text() {
+    String text(String note) {
         String first = head.toString(StandardCharsets.UTF_8);
         byte[] last = new byte[tailLength];
         for (int index = 0; index < tailLength; index++) {
@@ -75,8 +82,11 @@ final class CappedOutput {
         if (removedBytes == 0) {
             return first + second;
         }
-        return first + "\n<removed " + count(removedLines, "line") + ", "
-                + count(removedBytes, "byte") + " from the middle>\n" + second;
+        return first + "\n<removed " + count(removedLines, "line") + ", " + count(removedBytes, "byte") + " from the middle" + note + ">\n" + second;
+    }
+
+    boolean removedAny() {
+        return removedBytes > 0;
     }
 
     /** The model reads this line, so "1 lines" must not appear in it. */

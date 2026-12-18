@@ -34,7 +34,7 @@ class AgentJudgeTest {
     }
 
     private AgentJudge judge() {
-        return new AgentJudge(client, Path.of("/home/b/projects/konacode"), Trace.NONE, new Cancellation());
+        return new AgentJudge(client, Path.of("/home/b/projects/konacode"), Path.of("/home/b/.konacode/outputs/2026-12-18T10-00-00-000"), Trace.NONE, new Cancellation());
     }
 
     private Decision judged(String reply, String toolOperand, String userText) {
@@ -127,16 +127,23 @@ class AgentJudgeTest {
     }
 
     @Test
-    void theJsonHoldsFiveFieldsAndNoOthers() {
+    void theJsonHoldsSixFieldsAndNoOthers() {
         judged("allow\nRoutine.", "mvn -q test", "run the tests");
 
         JsonNode json = sent(0);
-        assertEquals(Set.of("toolName", "toolIntent", "toolOperand", "userText", "projectRoot"), fieldNames(json));
+        assertEquals(Set.of("toolName", "toolIntent", "toolOperand", "userText", "projectRoot", "outputsFolder"), fieldNames(json));
         assertEquals("run_command", json.get("toolName").asText());
         assertEquals("run a command", json.get("toolIntent").asText());
         assertEquals("mvn -q test", json.get("toolOperand").asText());
         assertEquals("run the tests", json.get("userText").asText());
         assertEquals("/home/b/projects/konacode", json.get("projectRoot").asText());
+        assertEquals("/home/b/.konacode/outputs/2026-12-18T10-00-00-000", json.get("outputsFolder").asText());
+    }
+
+    @Test
+    void thePromptSaysThatAReadInTheOutputsFolderIsRoutine() {
+        assertTrue(AgentJudge.SYSTEM_PROMPT.contains("A call that only reads a file in outputsFolder is a routine part of the work."), AgentJudge.SYSTEM_PROMPT);
+        assertTrue(AgentJudge.SYSTEM_PROMPT.contains("A path that holds .. is not in outputsFolder."), AgentJudge.SYSTEM_PROMPT);
     }
 
     @Test
