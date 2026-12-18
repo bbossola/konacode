@@ -18,6 +18,7 @@ import dev.konacode.llm.http.Usage;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -34,9 +35,12 @@ import java.util.Optional;
 public final class ResponsesCodec implements Codec {
 
     private final ObjectMapper mapper;
+    private final String cacheKey;
 
-    public ResponsesCodec(ObjectMapper mapper) {
+    /** {@code cacheKey} goes into every request, so the provider sends each request of a session to one cache. */
+    public ResponsesCodec(ObjectMapper mapper, String cacheKey) {
         this.mapper = mapper;
+        this.cacheKey = Objects.requireNonNull(cacheKey);
     }
 
     @Override
@@ -53,6 +57,7 @@ public final class ResponsesCodec implements Codec {
     public ObjectNode encodeRequest(String model, List<Message> history, List<ToolSpec> tools) {
         ObjectNode request = mapper.createObjectNode();
         request.put("model", model);
+        request.put("prompt_cache_key", cacheKey);
 
         List<String> instructions = new ArrayList<>();
         ArrayNode input = mapper.createArrayNode();

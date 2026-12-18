@@ -34,6 +34,7 @@ import java.net.http.HttpClient;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.UUID;
 
 public final class Main {
 
@@ -54,7 +55,7 @@ public final class Main {
         Duration commandTimeout;
         Ui ui;
         try {
-            provider = OpenAi.fromEnvironment(System.getenv(), Path.of(System.getProperty("user.home")));
+            provider = OpenAi.fromEnvironment(System.getenv(), Path.of(System.getProperty("user.home")), UUID.randomUUID().toString());
             budget = budget();
             traceLevel = Level.configured();
             maxTraceFiles = maxTraceFiles();

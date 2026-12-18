@@ -29,7 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ResponsesCodecTest {
 
     private final ObjectMapper mapper = new ObjectMapper();
-    private final ResponsesCodec codec = new ResponsesCodec(mapper);
+    private final ResponsesCodec codec = new ResponsesCodec(mapper, "session-1");
 
     private static final String REASONING_ITEM = "{\"id\":\"rs_1\",\"type\":\"reasoning\",\"summary\":[],\"encrypted_content\":\"gAAAAB-one\"}";
 
@@ -157,6 +157,11 @@ class ResponsesCodecTest {
         assertTrue(request.get("stream").asBoolean());
         assertFalse(request.get("store").asBoolean());
         assertFalse(request.has("reasoning"), request.toString());
+    }
+
+    @Test
+    void everyRequestHoldsTheCacheKeyOfTheSession() {
+        assertEquals("session-1", codec.encodeRequest("gpt-5.5", List.of(), List.of()).get("prompt_cache_key").asText());
     }
 
     @Test
