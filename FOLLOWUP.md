@@ -162,6 +162,12 @@ change.
   would notice: both wiring tests use an absolute path outside the project, and
   `Workspace.resolve` ignores the root for an absolute path. A test that reads a relative path
   inside the project through `build` would close it.
+- **The disk use of the full outputs has no total limit.** One `FullOutput` file stops at 20 MB,
+  and konacode keeps 100 session folders, but no limit covers one session. Fifty long builds can
+  keep 1 GB.
+- **A file of the full output can say "whole" when an orphan still writes.** When the drain
+  thread does not end in time, `keep()` closes the file, and later bytes reach no file. The line
+  `<output may be incomplete>` follows the mark, so the reader is told.
 
 ## 4. Streaming, and interrupting a turn
 

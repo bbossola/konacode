@@ -445,7 +445,7 @@ what the model reads next, and a user who reads the trace must see that.
 | Class | Package | Change |
 |---|---|---|
 | `RunCommand` | `tools` | Takes its shell, its description and the output folder. Holds `SH`, `BASH`, `DESCRIPTION` and `DESCRIPTION_WITHOUT_FILE_TOOLS`. Gains `timeout_seconds`. |
-| `FullOutput` | `tools` | New, package-private. Writes the whole stream to one file, up to 20 MB. |
+| `FullOutput` | `tools` | New, public, because `Main` calls `sessionFolder`. Writes the whole stream to one file, up to 20 MB. |
 | `AssistantMessage` | `llm` | Gains `reasoning`. |
 | `Usage` | `llm.http` | Gains `cached`. |
 | `ChatCompletionsCodec`, `ResponsesCodec` | `llm.openai` | Read the cached count. |

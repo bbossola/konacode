@@ -142,7 +142,8 @@ class AgentJudgeTest {
 
     @Test
     void thePromptSaysThatAReadInTheOutputsFolderIsRoutine() {
-        assertTrue(AgentJudge.SYSTEM_PROMPT.contains("A command that only reads a file in outputsFolder is a routine part of the work."), AgentJudge.SYSTEM_PROMPT);
+        assertTrue(AgentJudge.SYSTEM_PROMPT.contains("A call that only reads a file in outputsFolder is a routine part of the work."), AgentJudge.SYSTEM_PROMPT);
+        assertTrue(AgentJudge.SYSTEM_PROMPT.contains("A path that holds .. is not in outputsFolder."), AgentJudge.SYSTEM_PROMPT);
     }
 
     @Test

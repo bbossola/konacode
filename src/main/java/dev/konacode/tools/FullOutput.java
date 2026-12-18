@@ -3,13 +3,16 @@ package dev.konacode.tools;
 import java.io.BufferedOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Instant;
-import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.Comparator;
 import java.util.List;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
@@ -24,7 +27,10 @@ public final class FullOutput {
 
     static final long MAX_BYTES = 20_000_000;
 
-    private static final DateTimeFormatter NAME = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH-mm-ss-SSS").withZone(ZoneId.systemDefault());
+    /** UTC, so the order of the names is the order of the sessions at every change of the clock. */
+    private static final DateTimeFormatter NAME = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH-mm-ss-SSS").withZone(ZoneOffset.UTC);
+
+    private static final Pattern SESSION = Pattern.compile("\\d{4}-\\d{2}-\\d{2}T\\d{2}-\\d{2}-\\d{2}-\\d{3}");
 
     private final Path file;
     private final long maxBytes;
@@ -37,7 +43,8 @@ public final class FullOutput {
         this.maxBytes = maxBytes;
         try {
             Files.createDirectories(file.getParent());
-            out = new BufferedOutputStream(Files.newOutputStream(file));
+            // CREATE_NEW never follows a symbolic link, and never empties a file that another konacode wrote.
+            out = new BufferedOutputStream(Files.newOutputStream(file, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE));
         } catch (IOException e) {
             out = null;
         }
@@ -68,7 +75,8 @@ public final class FullOutput {
         if (!close()) {
             return "";
         }
-        return complete ? ". The whole output is in " + file : ". The first " + maxBytes + " bytes of the output are in " + file;
+        String search = ". Search the output with a command such as grep or sed -n. ";
+        return search + (complete ? "The whole output is in " : "Its first " + maxBytes + " bytes are in ") + file;
     }
 
     /** The cap removed nothing, so the model needs no file. */
@@ -111,17 +119,23 @@ public final class FullOutput {
 
     /**
      * The folder for the full outputs of this session. It removes the oldest folders first, so
-     * {@code root} keeps {@code keep} folders with this one. It does not make the folder: the first
-     * command that writes makes it. A failure here is no failure of konacode.
+     * {@code root} keeps {@code keep} folders with this one. It removes only a folder with the name of
+     * a session. It does not make the folder: the first command makes it. A failure here is no failure
+     * of konacode, because another konacode can sweep the same folders at the same time.
      */
     public static Path sessionFolder(Path root, int keep, Instant now) {
+        List<Path> old;
         try (Stream<Path> folders = Files.list(root)) {
-            List<Path> old = folders.filter(Files::isDirectory).sorted().toList();
-            for (int index = 0; index < old.size() - (keep - 1); index++) {
+            old = folders.filter(Files::isDirectory).filter(path -> SESSION.matcher(path.getFileName().toString()).matches()).sorted().toList();
+        } catch (IOException | UncheckedIOException e) {
+            old = List.of();
+        }
+        for (int index = 0; index < old.size() - (keep - 1); index++) {
+            try {
                 deleteTree(old.get(index));
+            } catch (IOException | UncheckedIOException ignored) {
+                // The next session tries this folder again.
             }
-        } catch (IOException ignored) {
-            // A root that does not exist yet has nothing to sweep.
         }
         return root.resolve(NAME.format(now));
     }

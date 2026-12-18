@@ -347,7 +347,9 @@ class RunCommandTest {
 
     @Test
     void theDescriptionWithoutFileToolsNamesTheShellAndTheTimeoutAndNoOtherTool() {
-        String text = new RunCommand(new Workspace(root), StopCheck.NEVER, Duration.ofSeconds(600), RunCommand.BASH, RunCommand.DESCRIPTION_WITHOUT_FILE_TOOLS, outputs).description();
+        RunCommand bash = new RunCommand(new Workspace(root), StopCheck.NEVER, Duration.ofSeconds(600), RunCommand.BASH, RunCommand.DESCRIPTION_WITHOUT_FILE_TOOLS, outputs);
+
+        String text = bash.description();
 
         assertTrue(text.contains("The command runs with `bash -c`."), text);
         assertTrue(text.contains("The default and the maximum are both 600 seconds."), text);
@@ -423,7 +425,7 @@ class RunCommandTest {
     void longOutputKeepsAFileWithAllOfItAndTheMarkNamesTheFile() throws IOException {
         String text = run("seq 1 100000");
 
-        Matcher mark = Pattern.compile("from the middle. The whole output is in (\\S+)>").matcher(text);
+        Matcher mark = Pattern.compile("from the middle. Search the output with a command such as grep or sed -n. The whole output is in (\\S+)>").matcher(text);
         assertTrue(mark.find(), text.substring(0, 300));
         Path file = Path.of(mark.group(1));
         assertTrue(file.startsWith(outputs), file.toString());
@@ -444,7 +446,7 @@ class RunCommandTest {
         ToolResult result = tool(StopCheck.NEVER, Duration.ofSeconds(25)).execute(command("head -c 21000000 /dev/zero | tr '\\0' 'a'"));
 
         String text = assertInstanceOf(ToolResult.Ok.class, result).text();
-        Matcher mark = Pattern.compile("The first 20000000 bytes of the output are in (\\S+)>").matcher(text);
+        Matcher mark = Pattern.compile("Its first 20000000 bytes are in (\\S+)>").matcher(text);
         assertTrue(mark.find(), text.substring(0, 300));
         assertEquals(20_000_000, Files.size(Path.of(mark.group(1))));
     }

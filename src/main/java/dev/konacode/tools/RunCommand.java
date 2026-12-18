@@ -191,8 +191,8 @@ public final class RunCommand implements Tool {
         // it keeps the bytes already in the pipe and reports the end of the stream, so a drain
         // thread that is not yet blocked inside read ends cleanly and this answers true, while
         // output was lost. Measured at 13 runs in 200 of `(sleep 0.05; echo delayed) & echo now`.
-        // A temporary file would remove the race and let one runaway command fill the disk, so
-        // konacode keeps the pipe and the description tells the model.
+        // The reply still comes from the pipe, so this race stays. The FullOutput file reads the
+        // same pipe, and it stops at 20 MB, so it cannot close the race either.
         boolean whole = join(drain);
         synchronized (output) {
             return ToolResult.ok(printed(output, full) + endOf(process, whole));
