@@ -47,6 +47,7 @@ public final class Agent {
     private final Trace trace;
     private final Cancellation cancellation;
     private final TurnBudget budget;
+    private final ContextNotes notes;
     private int turn;
 
     /** An agent whose maximum never changes. */
@@ -69,6 +70,18 @@ public final class Agent {
                  Trace trace,
                  Cancellation cancellation,
                  TurnBudget budget) {
+        this(client, registry, policy, approvals, conversation, trace, cancellation, budget, ContextNotes.NONE);
+    }
+
+    public Agent(LlmClient client,
+                 ToolRegistry registry,
+                 ToolPolicy policy,
+                 Approvals approvals,
+                 Conversation conversation,
+                 Trace trace,
+                 Cancellation cancellation,
+                 TurnBudget budget,
+                 ContextNotes notes) {
         this.client = Objects.requireNonNull(client, "client");
         this.registry = Objects.requireNonNull(registry, "registry");
         this.policy = Objects.requireNonNull(policy, "policy");
@@ -77,6 +90,7 @@ public final class Agent {
         this.trace = Objects.requireNonNull(trace, "trace");
         this.cancellation = Objects.requireNonNull(cancellation, "cancellation");
         this.budget = Objects.requireNonNull(budget, "budget");
+        this.notes = Objects.requireNonNull(notes, "notes");
     }
 
     public String respond(String userText) {
@@ -104,7 +118,8 @@ public final class Agent {
                     }
                     ToolCall call = calls.get(index);
                     ToolResult result = perform(call, userText);
-                    conversation.add(new ToolMessage(call.id(), result.render()));
+                    String content = index == calls.size() - 1 ? withNotes(result.render(), iterations) : result.render();
+                    conversation.add(new ToolMessage(call.id(), content));
                 }
 
                 if (cancellation.stopped()) {
@@ -141,6 +156,17 @@ public final class Agent {
     private String fail(String message) {
         conversation.add(new AssistantMessage(message, List.of()));
         return message;
+    }
+
+    /** A note is a report, and a report must never end a turn, so a note that fails adds nothing. */
+    private String withNotes(String content, int iteration) {
+        List<String> lines;
+        try {
+            lines = notes.after(turn, iteration);
+        } catch (RuntimeException e) {
+            return content;
+        }
+        return lines.isEmpty() ? content : content + "\n" + String.join("\n", lines);
     }
 
     /**

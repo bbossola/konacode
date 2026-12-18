@@ -153,7 +153,8 @@ model will see next turn is something appended to the Conversation this turn.
 **Every ToolCall is answered by exactly one ToolMessage**, correlated by id. Unknown tool,
 malformed arguments, a policy denial, a tool that throws — all four still produce a
 ToolMessage. Nothing is left dangling, because a provider rejects a conversation where a call
-has no result.
+has no result. The last ToolMessage of an iteration can also end with the lines of `ContextNotes`,
+such as the meter line. They go into the result, and never into a message of their own.
 
 **The assistant's message is appended before any tool runs.** Providers reject a tool result
 whose originating assistant message is absent from the history. Reversing these two lines
