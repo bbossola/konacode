@@ -41,27 +41,7 @@ descriptions alone.
 A tool is a name, a description the model reads, a JSON schema, and a function that runs when
 the model asks for it. Adding a seventh means writing one class and registering it.
 
-### FreeHand mode
-
-`-Dkonacode.mode=freehand` leaves the decisions to the model, as
-[microsoft/FreeHand](https://github.com/microsoft/FreeHand) does. The model gets one tool,
-`run_command`, which runs `bash -c`. The prompt describes the runtime and gives no advice. The first
-message holds the environment, the instruction files of the project and the list of skills. A turn
-can use 1000 requests. After each request the model reads a meter line with the context size, the
-tokens, the cost and the time.
-
-The model can edit its own context. konacode writes the conversation to
-`~/.konacode/transcripts/<session>.json` before each request, and the model can remove, shorten or
-reorder messages with a command. konacode checks the shape of an edit and uses it, or keeps the
-conversation it had and says why. The system message is not in the file.
-
-The judge still sees every command. Each judgement is one more request, so `KONACODE_JUDGE_MODEL`
-can name a cheaper model. The meter line holds a cost only for a model in `~/.konacode/prices.json`:
-
-    { "example-model": { "input": 1.0, "cached": 0.1, "output": 8.0 } }
-
-The values are dollars for one million tokens. konacode holds no price: copy the prices of your
-model from the page of your provider.
+FreeHand mode gives the model `run_command` only. See [FreeHand mode](#freehand-mode).
 
 ## Approval
 
@@ -124,6 +104,156 @@ describes it.
 conversation. You can load several skills at the same time, and `/clear` removes them all. The
 model reads a reference file in the skill folder with `read_file`, only when it needs it.
 
+## FreeHand mode
+
+FreeHand mode gives the decisions to the model. The default mode decides a lot before the model
+sees the task: six tools, a fixed command timeout, a limit of 8 requests, and a context that only
+you can compact. The model cannot see how large its context is, or what the turn costs. FreeHand
+mode removes those decisions, and shows the model those numbers.
+
+### The inspiration
+
+[microsoft/FreeHand](https://github.com/microsoft/FreeHand) tests the opposite approach to a
+harness with many rules. It gives a frontier model four things, and leaves every other decision to
+the model:
+
+1. One `bash` tool, with a timeout that the model sets.
+2. A short prompt. It describes the runtime and gives no rules.
+3. A transcript file. The model edits the file to remove, shorten or reorder its own context.
+4. A meter. After each request, the model reads the context size, the tokens, the cost and the time.
+
+Its paper reports a higher score and a lower cost than the first-party harnesses on five
+benchmarks. It also reports that smaller models do worse with this approach. Use a strong model.
+
+konacode implements the four ideas in its own loop. FreeHand mode is a mode, and not a fork. The
+loop, the transport, the trace, the judge and the two interfaces stay the same.
+
+### Start it
+
+```bash
+OPENAI_API_KEY=sk-... java -Dkonacode.mode=freehand -jar target/konacode.jar
+```
+
+With a [ChatGPT subscription](#a-chatgpt-subscription):
+
+```bash
+KONACODE_AUTH=codex java -Dkonacode.mode=freehand -jar target/konacode.jar
+```
+
+konacode needs `bash` on the `PATH` in this mode. It prints one line and exits when `bash` is not
+there. It also exits when `konacode.maxIterations.whenPlanning` is set, because FreeHand mode has no
+`plan` tool. Type `/tools` to see the one tool.
+
+### What changes
+
+| Part | Default mode | FreeHand mode |
+|---|---|---|
+| The tools | six | `run_command` only |
+| The shell | `sh -c` | `bash -c` |
+| The system prompt | four lines of advice | a description of the runtime, with no advice |
+| The first message | none | the environment, the instruction files and the skills |
+| The requests in a turn | 8, or 24 with a plan | 1000 |
+| The context | in memory only | in memory, and in a file that the model edits |
+| The meter | none | one line after each request |
+
+### How a turn works
+
+1. konacode writes the conversation to the transcript file.
+2. konacode sends the conversation and the one tool to the model.
+3. The model calls `run_command`. The judge reads the command and allows it, refuses it, or
+   gives the question to you.
+4. konacode runs the command with `bash -c`, and adds the result to the conversation.
+5. konacode reads the transcript file. If the model edited it, konacode checks the edit.
+6. konacode adds the meter line to the end of the last result, and a transcript line when the model
+   edited the file.
+7. konacode goes back to step 1. The turn ends when the model replies with no tool call, or after
+   1000 requests.
+
+The meter line looks like this:
+
+```
+<meter: request 1 of turn 3 | context 4,391 tokens | in 18,063 (cached 6,747) out 747 | 0.1 min in this turn>
+```
+
+The tokens include the judge. The line holds a cost only for a model in
+`~/.konacode/prices.json`:
+
+    { "example-model": { "input": 1.0, "cached": 0.1, "output": 8.0 } }
+
+The values are dollars for one million tokens. konacode holds no price: copy the prices of your
+model from the page of your provider.
+
+### The first message
+
+The first message holds a `<context>` block, and the model reads it before your first message:
+
+- the environment: the directory, the operating system, the shell, the date and the git root;
+- your own instructions, from `~/.konacode/AGENTS.md`;
+- the instructions of the project: the first of `AGENTS.md` and `CLAUDE.md` in each folder, from
+  the git root down to the working directory;
+- the list of [skills](#skills), with the path of each `SKILL.md`.
+
+konacode cuts each file at 40,000 characters, and the cut names the path of the whole file. The
+walk up to the git root stops at a folder that another user owns, as git does. `/clear` and
+`/compact` keep this block.
+
+### The transcript
+
+konacode writes the conversation to `~/.konacode/transcripts/<session>.json` before each request.
+The file holds every message after the system message:
+
+```json
+{
+  "messages" : [ {
+    "role" : "user",
+    "text" : "Run the tests, and fix the failure."
+  }, {
+    "role" : "assistant",
+    "text" : "",
+    "toolCalls" : [ { "id" : "call_1", "name" : "run_command", "arguments" : "{\"command\":\"python3 -m unittest\"}" } ]
+  }, {
+    "role" : "tool",
+    "toolCallId" : "call_1",
+    "content" : "FAIL: test_add ...\n<exit 1>"
+  } ]
+}
+```
+
+The model edits the file with a command, to remove, shorten or reorder messages. It can edit your
+messages too. At the end of that request, konacode reads the file. konacode uses the edit, then adds
+the messages that came after its last write. Or it refuses the edit, keeps its own conversation,
+and writes the file again. A line in the last tool result tells the model which:
+
+```
+<transcript: konacode used your edit. Messages before the edit: 27. Messages after the edit: 27.>
+<transcript: konacode did not use your edit. The call in message 4 has no result.>
+```
+
+konacode refuses an edit that the provider would refuse:
+
+- a file larger than 16 MB, a symbolic link, or a file that is not a regular file;
+- a file that is not UTF-8, or not valid JSON;
+- an unknown role, or a missing field;
+- a tool result that does not follow its call, a call with no result, or a call with the id of an
+  earlier call;
+- a reasoning item that konacode did not write, or a reasoning item a second time.
+
+The model can remove a reasoning item. It cannot change one, because the provider encrypts it.
+konacode never repairs an edit. The trace records each edit as `transcript_edited`, at the level
+`basic` too.
+
+### The judge and the cost
+
+The judge reads every command, because `bash` can reach anything. Each judgement is one more
+request, so `KONACODE_JUDGE_MODEL` can name a cheaper model. The judge knows two routine cases: a
+command that only reads the kept output of a long command, and a command that only reads or writes
+the transcript file. `/policy allow-all` removes the judge. Do that only in a folder that you can
+lose.
+
+To see what happened, start konacode with `-Dkonacode.trace=basic`. The trace file then holds each
+judgement, each edit of the transcript and the tokens of each request. `/trace basic` shows the same
+lines on the screen.
+
 ## What is new in 0.2.0
 
 0.1.0 was the loop, three tools and two interfaces. The loop is the same. Everything 0.2.0 adds is
@@ -161,6 +291,8 @@ cd konacode
 mvn package
 OPENAI_API_KEY=sk-... java -jar target/konacode.jar
 ```
+
+Add `-Dkonacode.mode=freehand` to start [FreeHand mode](#freehand-mode).
 
 Then chat:
 
@@ -324,7 +456,7 @@ things honest with:
 - **A ceiling on tool iterations** per user message, so a confused model cannot run without an
   end. The `plan` tool raises the ceiling of one turn, and konacode puts it back at the start of
   the next turn. Both numbers are yours: `konacode.maxIterations` and
-  `konacode.maxIterations.whenPlanning`.
+  `konacode.maxIterations.whenPlanning`. In FreeHand mode the ceiling is 1000.
 - **Output caps** on reads and listings, so one stray `target/` does not flood the context
   window — or the bill.
 - **Unambiguous edits only** — `edit_file` fails loudly rather than guessing when the search
@@ -332,6 +464,17 @@ things honest with:
 - **A policy** consulted before every tool call. The default policy allows a read and a write
   inside this project, and it asks a judge about everything else. A call to `plan` reaches nothing
   outside the session, so no judge reads it. See [Approval](#approval).
+- **Files on disk that you control.** konacode keeps these files in `~/.konacode/`, and each can
+  hold a secret that a command printed:
+  - `outputs/`: the whole output of a long command, up to 20 MB for each command, for the newest
+    100 sessions;
+  - `transcripts/`: the whole conversation of a FreeHand session, for the newest 100 sessions;
+  - `traces/`: the trace, when `konacode.trace` is not `off`. The level `full` keeps each request
+    and each reply;
+  - `chat_history`: the lines that you typed.
+
+  konacode sends none of these files anywhere. To remove them, run
+  `rm -rf ~/.konacode/outputs ~/.konacode/transcripts ~/.konacode/traces`.
 
 Production agents add sandboxing, token budgets, rate limiting and permission prompts on top.
 Same skeleton, more armor. [FOLLOWUP.md](FOLLOWUP.md) tracks what is coming.
