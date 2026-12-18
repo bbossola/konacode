@@ -172,7 +172,7 @@ class ResponsesCodecTest {
     }
 
     @Test
-    void aReasoningItemGoesBackWithTheSameBytesBeforeTheTextAndTheCallsOfItsReply() {
+    void aReasoningItemGoesBackAsTheSameJsonBeforeTheTextAndTheCallsOfItsReply() {
         AssistantMessage reply = codec.decodeResponse(REPLY_WITH_REASONING);
         List<Message> history = List.of(new UserMessage("what is here?"), reply, new ToolMessage("call_1", "pom.xml"));
 
@@ -187,9 +187,35 @@ class ResponsesCodecTest {
     }
 
     @Test
+    void twoReasoningItemsGoBackInTheOrderOfTheReply() {
+        String second = "{\"id\":\"rs_2\",\"type\":\"reasoning\",\"summary\":[],\"encrypted_content\":\"gAAAAB-two\"}";
+        List<ToolCall> call = List.of(new ToolCall("call_1", "list_files", "{}"));
+        List<Message> history = List.of(new AssistantMessage("", call, List.of(REASONING_ITEM, second)));
+
+        JsonNode input = codec.encodeRequest("gpt-5.5", history, List.of()).get("input");
+
+        assertEquals(3, input.size(), input.toString());
+        assertEquals(REASONING_ITEM, input.get(0).toString());
+        assertEquals(second, input.get(1).toString());
+        assertEquals("function_call", input.get(2).get("type").asText());
+    }
+
+    /** The provider refuses a reasoning item that no message and no call follows. */
+    @Test
+    void aReplyWithReasoningOnlySendsNoItem() {
+        List<Message> history = List.of(new UserMessage("hi"), new AssistantMessage("", List.of(), List.of(REASONING_ITEM)), new UserMessage("again"));
+
+        JsonNode input = codec.encodeRequest("gpt-5.5", history, List.of()).get("input");
+
+        assertEquals(2, input.size(), input.toString());
+        assertEquals("user", input.get(0).get("role").asText());
+        assertEquals("user", input.get(1).get("role").asText());
+    }
+
+    @Test
     void aReasoningItemThatIsNotAJsonObjectIsAnLlmException() {
         for (String item : List.of("not json", "[]", "")) {
-            List<Message> history = List.of(new AssistantMessage("", List.of(), List.of(item)));
+            List<Message> history = List.of(new AssistantMessage("Listing.", List.of(), List.of(item)));
 
             assertThrows(LlmException.class, () -> codec.encodeRequest("gpt-5.5", history, List.of()), item);
         }

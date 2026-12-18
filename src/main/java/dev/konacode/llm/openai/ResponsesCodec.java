@@ -66,8 +66,11 @@ public final class ResponsesCodec implements Codec {
                 case SystemMessage system -> instructions.add(system.text());
                 case UserMessage user -> input.add(message("user", "input_text", user.text()));
                 case AssistantMessage assistant -> {
-                    for (String item : assistant.reasoning()) {
-                        input.add(reasoningItem(item));
+                    // The provider refuses a reasoning item that no message and no call follows.
+                    if (!assistant.text().isEmpty() || assistant.hasToolCalls()) {
+                        for (String item : assistant.reasoning()) {
+                            input.add(reasoningItem(item));
+                        }
                     }
                     if (!assistant.text().isEmpty()) {
                         input.add(message("assistant", "output_text", assistant.text()));
