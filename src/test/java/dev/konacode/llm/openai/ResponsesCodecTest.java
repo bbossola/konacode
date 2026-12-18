@@ -31,6 +31,23 @@ class ResponsesCodecTest {
     private final ObjectMapper mapper = new ObjectMapper();
     private final ResponsesCodec codec = new ResponsesCodec(mapper);
 
+    private static final String REASONING_ITEM = "{\"id\":\"rs_1\",\"type\":\"reasoning\",\"summary\":[],\"encrypted_content\":\"gAAAAB-one\"}";
+
+    /** A reasoning item, a message and a call, in the order that the provider sends them. */
+    private static final String REPLY_WITH_REASONING = "data: {\"type\":\"response.output_item.done\",\"item\":" + REASONING_ITEM + "}\n"
+            + "data: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"Listing.\"}]}}\n"
+            + "data: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"list_files\",\"arguments\":\"{}\"}}\n"
+            + "data: {\"type\":\"response.completed\",\"response\":{}}\n";
+
+    @Test
+    void keepsEachFinishedReasoningItemAsTheJsonThatTheProviderWrote() {
+        AssistantMessage reply = codec.decodeResponse(REPLY_WITH_REASONING);
+
+        assertEquals(List.of(REASONING_ITEM), reply.reasoning());
+        assertEquals("Listing.", reply.text());
+        assertEquals(List.of(new ToolCall("call_1", "list_files", "{}")), reply.toolCalls());
+    }
+
     private static String fixture(String name) throws IOException {
         try (InputStream in = ResponsesCodecTest.class.getResourceAsStream("/openai/" + name)) {
             if (in == null) {

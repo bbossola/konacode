@@ -115,10 +115,11 @@ public final class ResponsesCodec implements Codec {
     public AssistantMessage decodeResponse(String body) {
         StringBuilder text = new StringBuilder();
         List<ToolCall> toolCalls = new ArrayList<>();
+        List<String> reasoning = new ArrayList<>();
         boolean completed = false;
         for (JsonNode event : events(body)) {
             switch (event.path("type").asText("")) {
-                case "response.output_item.done" -> readItem(event.path("item"), text, toolCalls);
+                case "response.output_item.done" -> readItem(event.path("item"), text, toolCalls, reasoning);
                 case "response.failed" -> throw new LlmException("The provider failed the response: "
                         + event.path("response").path("error").path("message").asText("no message"));
                 case "response.incomplete" -> throw new LlmException("The provider left the response incomplete: "
@@ -130,11 +131,14 @@ public final class ResponsesCodec implements Codec {
         if (!completed) {
             throw new LlmException("The stream closed before response.completed.");
         }
-        return new AssistantMessage(text.toString(), toolCalls);
+        return new AssistantMessage(text.toString(), toolCalls, reasoning);
     }
 
-    /** A finished message adds its text, a finished call adds a tool call, and every other item is ignored. */
-    private static void readItem(JsonNode item, StringBuilder text, List<ToolCall> toolCalls) {
+    /**
+     * A finished message adds its text, a finished call adds a tool call, a finished reasoning item
+     * stays whole, and every other item is ignored.
+     */
+    private static void readItem(JsonNode item, StringBuilder text, List<ToolCall> toolCalls, List<String> reasoning) {
         switch (item.path("type").asText("")) {
             case "message" -> {
                 for (JsonNode part : item.path("content")) {
@@ -150,6 +154,7 @@ public final class ResponsesCodec implements Codec {
                 }
                 toolCalls.add(new ToolCall(id, item.path("name").asText(""), item.path("arguments").asText("")));
             }
+            case "reasoning" -> reasoning.add(item.toString());
             default -> { }
         }
     }
