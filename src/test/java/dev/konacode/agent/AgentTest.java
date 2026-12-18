@@ -942,4 +942,41 @@ class AgentTest {
 
         assertFalse(tool.sawInterrupt, "a tool that does not declare it must never be interrupted");
     }
+
+    @Test
+    void theNotesGoAtTheEndOfTheLastToolMessageOfEachIteration() {
+        FakeLlmClient client = new FakeLlmClient()
+                .reply(new AssistantMessage("", List.of(new ToolCall("call_1", "echo", "{\"value\":\"a\"}"), new ToolCall("call_2", "echo", "{\"value\":\"b\"}"))))
+                .reply(new AssistantMessage("", List.of(new ToolCall("call_3", "echo", "{\"value\":\"c\"}"))))
+                .replyText("done");
+        ContextNotes notes = (turn, iteration) -> List.of("<note " + turn + "." + iteration + ">", "<second>");
+        Conversation conversation = new Conversation(new SystemMessage("You are konacode."));
+        Agent agent = new Agent(client, ToolRegistry.of(new EchoTool("echo")), new AllowAllPolicy(), refusesToAsk(), conversation, new RecordingTrace(), new Cancellation(),
+                new TurnBudget(8, 8), notes);
+
+        assertEquals("done", agent.respond("go"));
+
+        List<Message> messages = conversation.messages();
+        assertEquals(new ToolMessage("call_1", "echo:a"), messages.get(3));
+        assertEquals(new ToolMessage("call_2", "echo:b\n<note 1.1>\n<second>"), messages.get(4));
+        assertEquals(new ToolMessage("call_3", "echo:c\n<note 1.2>\n<second>"), messages.get(6));
+        assertEquals(new AssistantMessage("done", List.of()), messages.get(7));
+    }
+
+    @Test
+    void notesThatFailLeaveTheToolMessageAsItWasAndTheTurnGoesOn() {
+        FakeLlmClient client = new FakeLlmClient()
+                .reply(new AssistantMessage("", List.of(new ToolCall("call_1", "echo", "{\"value\":\"a\"}"))))
+                .replyText("done");
+        ContextNotes notes = (turn, iteration) -> {
+            throw new IllegalStateException("boom");
+        };
+        Conversation conversation = new Conversation(new SystemMessage("You are konacode."));
+        Agent agent = new Agent(client, ToolRegistry.of(new EchoTool("echo")), new AllowAllPolicy(), refusesToAsk(), conversation, new RecordingTrace(), new Cancellation(),
+                new TurnBudget(8, 8), notes);
+
+        assertEquals("done", agent.respond("go"));
+
+        assertEquals(new ToolMessage("call_1", "echo:a"), conversation.messages().get(3));
+    }
 }
